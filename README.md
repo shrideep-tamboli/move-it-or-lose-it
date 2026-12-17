@@ -1,0 +1,128 @@
+# Move It or Lose It
+
+*(formerly Body Rush)*
+
+
+An endless rail runner you control with your body through the webcam: step sideways to switch lanes, hop to jump, squat to roll.
+`index.html` is the 1-player game, `duo.html` is a 2-player split-screen race (first to crash loses).
+
+Everything runs in the browser. There is no backend: the pose model runs on your own computer and no video is uploaded.
+
+**Teaching this?** The `learn/` folder has a 12-step course in which students rebuild the game from scratch with a coding agent, learning each part first. Start with [learn/README.md](learn/README.md).
+
+## What's new
+
+- **Faster voice controls** use partial speech results as they arrive. Select your English region in the menu or pause screen. Say “left”, “right”, “middle”, “up” or “down”. Short phrases like “go left” and “jump now” also work. The microphone badge shows what was recognized. The game prefers installed local speech recognition when the browser reports it available. Online recognition can introduce a delay.
+
+- **Voice controls** are opt-in. Select Play with voice beside Play with keyboard in solo mode. Allow microphone access and wait for the countdown. You can also toggle the mic with V. Allow microphone access and speak short English commands. Say “start” on the menu for keyboard plus voice, or choose the camera button for body tracking. Say “left”, “right”, “jump”, “duck”, “roll”, “pause”, “resume” or “restart” after the race ends (restart only). In duo, movement controls P1. Switching tabs stops the mic. Recognition depends on browser support and may use an online speech service. Use headphones to avoid feedback.
+- **Race commentary** uses B or the Commentary button. Select Hear voice to preview audio. Captions accompany speech. Bundled voice clips play through the game audio engine when generated speech is unavailable. Music softens during calls. When served on localhost or 127.0.0.1, the game asks local Ollama for short variations on event lines using llama3.2:3b. It sends sample lines only. Built-in calls cover startup and unavailable models. Music has its own switch.
+
+- **Live difficulty director** adjusts speed during play based on clean passes and crashes. It estimates response timing and uses it to space upcoming rows.
+- **Route planning** checks for reachable clear lanes when placing rows. Optional coins and power-ups favor the planned route, and easier runs can receive extra shields or jump boosts.
+- **Personal coach** gives a tip for the hazard involved in a crash on the solo results screen.
+- **Original music** is synthesized locally during play and changes intensity with difficulty. Use Music On/Off on the menu to toggle it.
+- **Hand-built obstacles** include procedural trains, hurdles and gates with detailed panels, lights, wheels and roof vents.
+
+- **Four 3D runners**: Kai, Mia, Dex and Zip (pick one on the menu; in 2-player mode each player picks). Their faces are painted in an Arcane-style painterly look: hand-painted warm/cool skin tones, brushstroke texture, soft stepped light ramp, rim lights and painted eyes.
+- **Ramps onto train roofs**: run up a ramp, race along the roofs, hop between roofs, drop off the end.
+- **Moving trains** roll towards you with headlights and a horn. A lane is kept clear ahead of each one so there is always a way out.
+- **Custom obstacle models**: commuter trains with glazed windows, enamel panels, wheel bogies, marker lights and couplers; reflective metal hurdles; and a lit crossing gate. Coins, power-ups and scenery props still use `assets/kit.glb`.
+- **Camera pause gesture**: start with arms uncrossed, then cross both arms over your chest, hands near opposite shoulders and elbows below your hands. Hold for one second to pause. Unfold for half a second and repeat to resume. Keyboard pause remains available with `P` or `Escape`.
+- **Power-ups**: magnet, super-jump sneakers (high enough to jump onto roofs), jetpack (with a coin trail in the sky), hoverboard shield (takes one hit), double score.
+- **New look**: golden-hour lighting with real-time shadows, image-based lighting, normal-mapped surfaces with grime and wear, anisotropic steel rails, clearcoat paint, and a post-processing camera: bloom, god rays, lens flare, depth of field, chromatic aberration, speed blur, filmic tone mapping, colour grade, vignette and film grain. Pick **Low / High / Ultra** graphics on the menu (Ultra adds ambient occlusion and depth of field while racing; Low turns post-processing off for slower computers).
+
+Models: `assets/characters.glb` and `assets/kit.glb` were made from the two Tripo models, decimated and compressed for the browser (about 5 MB together).
+
+## Run it
+
+**Mac** — Extract the ZIP and double-click `Start Move It or Lose It.command`. The launcher uses Python 3 and opens your default browser. Keep Terminal open while playing. Press Control+C in Terminal to stop. If the launcher is unavailable, open Terminal in the extracted folder and use the Python command below. Allow camera or microphone access for the modes you choose. Voice support varies by browser.
+
+
+Browsers only allow the camera on `http://localhost` (or https), and the 3D models can't load from a double-clicked file, so serve the folder:
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1
+```
+
+or double-click `Start Move It or Lose It.bat` on Windows. The first load needs internet (Three.js and the font come from a CDN).
+
+Then open http://localhost:8765 in Chrome (or http://localhost:8765/duo.html for two players).
+
+## How the code is organised
+
+Both pages load the same code. `<body data-players="1|2">` tells `src/config.js` which mode to run.
+
+```
+body-rush/
+├── index.html            1-player page (layout only)
+├── duo.html              2-player page (layout only)
+├── styles.css            look of menus, panels and score boxes
+├── legacy/               the original single-file versions, kept for reference
+└── src/
+    ├── main.js           entry point + the game loop
+    ├── config.js         every tuning number (lanes, speed, gravity, sensitivity)
+    ├── utils.js          small helpers
+    ├── audio.js          synthesised sound effects
+    ├── world/            3D graphics (Three.js)
+    │   ├── assets.js         loads the .glb models, prepares characters, portraits and icons
+    │   ├── painterly.js      Arcane-style character shading and painted skin
+    │   ├── eyes.js           painted eye decals
+    │   ├── post.js           post-processing (bloom, god rays, DOF, grade, grain…)
+    │   ├── effects.js        particles (dust, sparkles, jetpack flames)
+    │   ├── scene.js          renderer, sky, lights, cameras, split-screen drawing
+    │   ├── textures.js       textures painted in code (track, trains, signs)
+    │   ├── environment.js    track + buildings, and scrolling them
+    │   ├── meshes.js         3D models of obstacles and coins
+    │   ├── runnerModel.js    the runner character + its animation
+    │   └── view.js           syncs 3D objects and cameras with the game state
+    ├── game/             game rules (no camera; course.js also places the obstacle models)
+    │   ├── state.js          the shared game state + list of states
+    │   ├── runner.js         a player's runner: lanes, jump, roll, gravity
+    │   ├── course.js         generating obstacles/coins + fairness rules
+    │   ├── collisions.js     crash and coin detection
+    │   └── game.js           start, countdown, crash, game over, scoring
+    ├── vision/           body tracking
+    │   ├── webcam.js         getting the camera picture
+    │   ├── poseModel.js      the AI model that finds 33 body landmarks
+    │   ├── tracking.js       shoulders → position, smoothing, who is P1/P2
+    │   ├── calibration.js    learning your normal standing position
+    │   ├── gestures.js       position → lane / jump / duck  ← the key idea
+    │   └── vision.js         runs the tracking steps every frame
+    └── ui/               HTML on top of the game
+        ├── dom.js            cards, toasts, big countdown text
+        ├── screens.js        menu, calibration, ready, game-over cards
+        ├── hud.js            score/coins and the action chips
+        ├── overlay.js        skeleton + threshold lines on the camera preview
+        ├── settings.js       sensitivity sliders
+        └── input.js          keyboard + buttons
+```
+
+### One frame of the game (`src/main.js`)
+
+```
+processVision()  webcam frame → pose model → landmarks → lane / jump / duck   (vision/)
+update()         physics, move the world, spawn obstacles, check crashes       (game/)
+updateView()     move the 3D models and cameras to match                       (world/)
+updateHud()      update score, coins, distance                                 (ui/)
+render()         draw the picture (once per player)                            (world/scene.js)
+```
+
+This repeats about 60 times a second. The keyboard and the camera both call the same actions in `game/runner.js` (`setLane`, `jump`, `roll`/`startDuck`), so the rest of the game doesn't care which one you used.
+
+### Where each concept lives
+
+| Concept | File |
+|---|---|
+| Game loop, frame time (`dt`) | `main.js` |
+| The world moves, not the player | `world/environment.js` → `scrollWorld` |
+| Gravity and jumping | `game/runner.js` → `updateRunner` |
+| Random levels that are always beatable | `game/course.js` → `makeRow`, `trainConflict` |
+| Bounding-box collisions | `game/collisions.js` |
+| Game states (menu → playing → over) | `game/state.js`, `game/game.js` |
+| AI pose detection (33 landmarks) | `vision/poseModel.js` |
+| Smoothing noisy data | `vision/tracking.js` → `updatePeople` |
+| Calibration / baseline | `vision/calibration.js` |
+| Thresholds, hysteresis, "fire once" triggers | `vision/gestures.js` |
+| Telling two people apart | `vision/tracking.js` → `assignPeople` |
+| Split screen | `world/scene.js` → `render` |
+

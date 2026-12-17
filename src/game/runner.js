@@ -1,0 +1,131 @@
+// A runner = one player's character: lane, jump/roll physics, ramps/roofs, power-ups, and the actions that control it.
+// Both the keyboard and the body-tracking code call the same input functions below.
+import { LANE_X, JUMP_V, GRAVITY, TRACK_OFFSETS, ROOF_Y, POWERUPS, JET_Y, SUPER_JUMP, chosenCharacters } from '../config.js';
+import { game, controlsActive } from './state.js';
+import { trainBeside, groundAt } from './course.js';
+import { cameras } from '../world/scene.js';
+import { buildRunnerModel, setCharacter } from '../world/runnerModel.js';
+import { fx } from '../world/effects.js';
+import { sfx } from '../audio.js';
+import { clamp } from '../utils.js';
+
+const noPowers = () => Object.fromEntries(Object.keys(POWERUPS).map(k => [k, 0]));
+
+export const runners = TRACK_OFFSETS.map((ox, i) => ({
+  i, ox,
+  cam: cameras[i],
+  model: null,      // built once the 3D models have loaded (initRunnerModels)
+  lane: 1,          // lane the runner is in (0 left, 1 middle, 2 right)
+  wantLane: 1,      // lane the player asked for (we move one lane at a time towards it)
+  x: 0, y: 0, vy: 0,
+  ground: 0,        // height of the surface under the runner (0 = track, ROOF_Y = train roof, in between = ramp)
+  rollT: 0,         // seconds of roll left (keyboard roll / minimum pose roll)
+  poseDuck: false,  // true while the player is physically ducking
+  jumpBuffer: 0,    // a jump request is remembered briefly, so pressing slightly early still works
+  phase: 0, spin: 0, fall: 0, shake: 0, flip: false, flipT: 0, landT: 0, dustT: 0,
+  power: noPowers(),// seconds left on each power-up
+  jetT: 0,          // seconds of jetpack flight left
+  invuln: 0,        // seconds of "can't crash" after the shield breaks or the jetpack ends
+  crashed: false,
+  coins: 0,
+}));
+
+export function initRunnerModels() {
+  for (const r of runners) r.model = buildRunnerModel(chosenCharacters[r.i]);
+}
+export function changeCharacter(i, name) {
+  chosenCharacters[i] = name;
+  if (runners[i]?.model) setCharacter(runners[i].model, name);
+}
+
+export const isDucking = (r) => r.rollT > 0 || r.poseDuck;
+const onGround = (r) => r.y <= r.ground + 0.0001;
+
+// ---- actions ----
+export function moveLane(r, delta) { r.wantLane = clamp(r.wantLane + delta, 0, 2); }
+export function setLane(r, lane) { r.wantLane = lane; }
+export function jump(r) { if (controlsActive()) r.jumpBuffer = 0.18; }
+export function roll(r) {                 // keyboard roll: fixed length, also fast-falls if in the air
+  if (!controlsActive()) return;
+  if (r.y > r.ground + 0.05 && r.jetT <= 0) r.vy = Math.min(r.vy, -16);
+  r.rollT = 0.7;
+  r.jumpBuffer = 0;
+  sfx.roll();
+}
+export function startDuck(r) {            // body-tracking duck: rolls while you stay down (min 0.35 s)
+  if (!controlsActive()) return;
+  r.rollT = Math.max(r.rollT, 0.35);
+  sfx.roll();
+}
+
+export function resetRunner(r, lane = 1) {
+  Object.assign(r, {
+    lane, wantLane: lane, voiceGlide: 0, x: LANE_X[lane], y: 0, vy: 0, ground: 0, rollT: 0, jumpBuffer: 0,
+    spin: 0, fall: 0, shake: 0, flip: false, flipT: 0, landT: 0, crashed: false, coins: 0,
+    power: noPowers(), jetT: 0, invuln: 0,
+  });
+}
+
+export function givePower(r, kind) {
+  r.power[kind] = POWERUPS[kind].time;
+  if (kind === 'jetpack') { r.jetT = POWERUPS.jetpack.time; r.vy = 0; r.rollT = 0; }
+}
+
+// ---- physics, once per frame ----
+export function updateRunner(r, dt) {
+  const active = controlsActive();
+  if (active) {
+    // Change lane one step at a time — but not into the side of a train (unless you're up on the roofs).
+    if (r.wantLane !== r.lane && Math.abs(r.x - LANE_X[r.lane]) < 0.9) {
+      const next = r.lane + Math.sign(r.wantLane - r.lane);
+      if (!trainBeside(next, r.y)) r.lane = next;
+    }
+    if (r.jumpBuffer > 0) {
+      r.jumpBuffer -= dt;
+      if (onGround(r) && r.jetT <= 0) {
+        const superJump = r.power.sneakers > 0;
+        r.vy = JUMP_V * (superJump ? SUPER_JUMP : 1);
+        r.flip = superJump;
+        r.flipT = 0;
+        r.rollT = 0; r.jumpBuffer = 0;
+        sfx.jump();
+      }
+    }
+  }
+  const glide = r.voiceGlide > 0 ? 23 : 13;
+  r.voiceGlide = Math.max(0, (r.voiceGlide || 0) - dt);
+  if (!r.crashed) r.x += (LANE_X[r.lane] - r.x) * (1 - Math.exp(-glide * dt));   // frame-rate independent eased lane glide
+
+  // Power-up timers tick only while racing.
+  if (game.state === 'playing') {
+    for (const k in r.power) r.power[k] = Math.max(0, r.power[k] - dt);
+    if (r.invuln > 0) r.invuln -= dt;
+  }
+
+  // The survivor of a 2-player race hops for joy.
+  if ((game.state === 'crashed' || game.state === 'over') && !r.crashed && onGround(r)) r.vy = 6;
+
+  const wasAir = r.y > r.ground + 0.05;
+  r.ground = groundAt(r.x, r.y);
+
+  if (r.jetT > 0 && !r.crashed && game.state === 'playing') {
+    // Jetpack: glide up to flying height, then come back down for the last moment.
+    r.jetT -= dt;
+    const target = r.jetT > 0.9 ? JET_Y : r.ground;
+    r.y += (target - r.y) * Math.min(1, dt * (r.jetT > 0.9 ? 2.5 : 3.5));
+    r.vy = 0;
+    if (r.jetT <= 0) { r.jetT = 0; r.invuln = Math.max(r.invuln, 0.7); }
+  } else {
+    // Gravity: velocity changes position, gravity changes velocity.
+    r.vy -= GRAVITY * dt;
+    r.y += r.vy * dt;
+  }
+  if (r.y <= r.ground) {
+    if (wasAir && r.vy < -4) { r.landT = 0.12; fx.land(r.ox + r.x, r.ground, 0.1); }
+    r.y = r.ground;
+    r.vy = Math.max(0, r.vy);
+  }
+  if (r.rollT > 0) r.rollT -= dt;
+}
+
+

@@ -1,0 +1,147 @@
+/* Shared styles for index.html (1 player) and duo.html (2 players, body.duo). */
+:root {
+  --panel: rgba(14, 18, 32, .84);
+  --panel-border: rgba(255, 255, 255, .12);
+  --text: #f5f7fb;
+  --muted: #a3adc2;
+  --accent: #ffc531;
+  --good: #38d97a;
+  --warn: #ff9f40;
+  --bad: #ff5b61;
+  --p1: #53b8ff;
+  --p2: #ff5fa2;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #0b0f1a; color: var(--text);
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+body:not(.camera-on) .cam-only { display: none !important; }
+
+/* ---------- score boxes ---------- */
+.hud { position: fixed; top: 16px; left: 16px; display: flex; gap: 8px; flex-wrap: wrap; pointer-events: none; z-index: 5; }
+.pill {
+  background: var(--panel); border: 1px solid var(--panel-border); padding: 6px 16px 8px; border-radius: 14px;
+  font-weight: 800; font-size: 22px; font-variant-numeric: tabular-nums; min-width: 80px;
+}
+.pill small { display: block; font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: .14em; }
+.pill.coin { color: var(--accent); }
+
+/* 2-player: one HUD per half */
+.phud { position: fixed; top: 16px; z-index: 5; display: flex; gap: 8px; pointer-events: none; }
+.phud.p1 { left: 16px; }
+.phud.p2 { right: 16px; flex-direction: row-reverse; }
+.badge { font-weight: 900; font-size: 22px; padding: 8px 14px; border-radius: 14px; color: #08111d; }
+.p1 .badge { background: var(--p1); }
+.p2 .badge { background: var(--p2); }
+#divider { position: fixed; top: 0; bottom: 0; left: 50%; width: 4px; margin-left: -2px; background: #0b0f1a; z-index: 4; pointer-events: none; }
+
+/* ---------- camera panel ---------- */
+#side { position: fixed; top: 16px; right: 16px; width: 300px; z-index: 6; display: flex; flex-direction: column; gap: 8px; }
+#center { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); width: 340px; z-index: 6; display: flex; flex-direction: column; gap: 8px; }
+#dist { align-self: center; text-align: center; }
+#camwrap { position: relative; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; background: #000; border: 2px solid var(--panel-border); }
+#camwrap video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; transform: scaleX(-1); opacity: .8; }
+#camwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#camwrap .tag { position: absolute; left: 8px; bottom: 6px; font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000; }
+
+/* ---------- action chips ---------- */
+.chips { display: flex; gap: 6px; pointer-events: none; }
+.chips.grid { display: grid; grid-template-columns: repeat(6, 1fr); }
+.chips.grid .chip { grid-column: span 2; }
+.chips.grid .chip.jump, .chips.grid .chip.duck { grid-column: span 3; }
+.pchips { position: fixed; bottom: 16px; z-index: 5; width: min(340px, calc(50% - 32px)); }
+.pchips.p1 { left: 16px; }
+.pchips.p2 { right: 16px; }
+.chip {
+  flex: 1; text-align: center; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px;
+  padding: 6px 0; font-weight: 800; font-size: 12px; letter-spacing: .05em; color: var(--muted); transition: background .08s, color .08s;
+}
+.chip.on { background: var(--p1); color: #06121f; }
+.p2 .chip.on { background: var(--p2); color: #1d0612; }
+.chip.jump.on { background: var(--good); color: #06121f; }
+.chip.duck.on { background: var(--warn); color: #06121f; }
+.chip.gone { background: var(--bad); color: #fff; }
+
+/* ---------- settings panel ---------- */
+details { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; padding: 8px 12px; font-size: 13px; }
+summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-top: 10px; }
+.row input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.row span:last-of-type { color: var(--accent); font-variant-numeric: tabular-nums; }
+.hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; line-height: 1.4; }
+
+/* ---------- message cards ---------- */
+#overlay { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; z-index: 10; pointer-events: none; }
+body.duo #overlay { padding-top: 12vh; }
+.card {
+  pointer-events: auto; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 22px;
+  padding: 26px 30px; max-width: 540px; width: calc(100% - 32px); text-align: center;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+body.duo .card { max-width: 580px; }
+.card h1 { margin: 0 0 4px; font-size: 44px; letter-spacing: -.02em; }
+.card h1 em { font-style: normal; color: var(--accent); }
+.card h2 { margin: 0 0 6px; font-size: 30px; }
+.card p { color: var(--muted); margin: 6px 0; line-height: 1.45; }
+.card p strong { color: var(--text); }
+.moves { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0; }
+.move { background: rgba(255, 255, 255, .06); border-radius: 14px; padding: 12px 6px; font-size: 13px; color: var(--muted); line-height: 1.35; }
+.move b { display: block; font-size: 26px; color: var(--text); margin-bottom: 4px; }
+.btn {
+  appearance: none; border: 0; border-radius: 12px; padding: 12px 20px; margin: 6px 4px 0; font: inherit; font-weight: 800; font-size: 16px;
+  background: rgba(255, 255, 255, .1); color: var(--text); cursor: pointer; display: inline-block; text-decoration: none;
+}
+.btn:hover { background: rgba(255, 255, 255, .18); }
+.btn.primary { background: var(--accent); color: #1b1400; }
+.btn.primary:hover { filter: brightness(1.08); }
+.bar { height: 12px; border-radius: 99px; background: rgba(255, 255, 255, .12); overflow: hidden; margin: 12px 0 4px; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--accent); }
+.bar.p1 > i { background: var(--p1); }
+.bar.p2 > i { background: var(--p2); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0 6px; text-align: left; }
+.pair .bar { margin-top: 6px; }
+.who { font-weight: 900; font-size: 15px; }
+.who.p1 { color: var(--p1); }
+.who.p2 { color: var(--p2); }
+.st { font-size: 13px; color: var(--muted); min-height: 2.6em; }
+.note { font-size: 12px; }
+.note:empty { display: none; }
+.stats { display: flex; justify-content: center; gap: 22px; margin: 12px 0; }
+.stats div { font-size: 28px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.stats small { display: block; font-size: 11px; color: var(--muted); letter-spacing: .12em; font-weight: 700; }
+.stats.versus { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0; }
+.stats.versus div { font-size: 15px; }
+.stats.versus > div { background: rgba(255, 255, 255, .06); border-radius: 14px; padding: 12px; }
+.stats.versus .num { font-size: 28px; }
+.stats.versus small { display: inline; }
+.win { color: var(--good); font-weight: 900; }
+.lose { color: var(--bad); font-weight: 900; }
+.err { color: var(--bad) !important; }
+kbd { background: rgba(255, 255, 255, .14); border-radius: 6px; padding: 1px 6px; font: inherit; font-size: .9em; color: var(--text); }
+
+/* ---------- big countdown text + toast ---------- */
+.big {
+  position: fixed; top: 0; bottom: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: center;
+  pointer-events: none; z-index: 9; font-size: 150px; font-weight: 900; color: #fff; text-shadow: 0 8px 40px rgba(0, 0, 0, .55); opacity: 0;
+}
+body.duo .big { font-size: 130px; }
+body.duo #big0 { right: 50%; }
+body.duo #big1 { left: 50%; }
+#toast {
+  position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 8; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--panel-border); border-radius: 999px; padding: 8px 18px;
+  font-weight: 700; font-size: 14px; color: var(--muted); opacity: 0; transition: opacity .25s; white-space: nowrap;
+}
+body.duo #toast { bottom: 64px; }
+
+@media (max-width: 900px) {
+  #center { width: 220px; }
+  body.duo .pill { font-size: 16px; min-width: 56px; }
+}
+@media (max-width: 760px) {
+  #side { width: 180px; }
+  .card h1 { font-size: 34px; }
+  .moves { grid-template-columns: 1fr; }
+}

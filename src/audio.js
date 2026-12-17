@@ -1,0 +1,122 @@
+// Tiny synthesised sound effects (no audio files needed).
+
+let actx = null;
+let musicOn = true, nextBeat = 0, step = 0, musicBus = null;
+try { musicOn = localStorage.getItem('mioli.music') !== 'off'; } catch { /* storage unavailable */ }
+export const musicEnabled = () => musicOn;
+export function setMusicEnabled(on) {
+  musicOn = on;
+  try { localStorage.setItem('mioli.music', on ? 'on' : 'off'); } catch { /* storage unavailable */ }
+  lastGain = -1;
+}
+
+// Long electric piano chords over a soft bass and a filtered drum groove.
+let micActive = false;
+export function micMix(active) { micActive = active; }
+let ducked = false, lastGain = -1, air;
+const chords = [[38,53,57,60,64],[34,53,57,62,65],[41,53,57,60,67],[36,52,55,60,62]];
+export function duckMusic(on) { ducked = on; }
+export function updateMusic(playing, intensity = 0) {
+  if (!actx || actx.state !== 'running') return;
+  if (!musicBus) {
+    musicBus = actx.createGain(); musicBus.gain.value = 0; musicBus.connect(actx.destination);
+    air = actx.createBuffer(1, Math.floor(actx.sampleRate * .16), actx.sampleRate);
+    const data = air.getChannelData(0);
+    for (let i=0; i<data.length; i++) data[i] = Math.random()*2-1;
+  }
+  const now = actx.currentTime, target = playing && musicOn ? (ducked ? .065 : micActive ? .105 : .24) : 0;
+  if (target !== lastGain) {
+    musicBus.gain.setTargetAtTime(target, now, .06);
+    lastGain = target;
+  }
+  if (!target) { nextBeat = 0; step = 0; return; }
+  if (nextBeat < now) nextBeat = now + .025;
+  const beat = 60 / (98 + 16 * intensity);
+  const hz = n => 440 * 2 ** ((n - 69) / 12);
+  function sound(t, freq, volume, duration, attack, end) {
+    const gain = actx.createGain();
+    const source = freq ? actx.createOscillator() : actx.createBufferSource();
+    if (freq) {
+      source.frequency.setValueAtTime(freq,t);
+      if (end) source.frequency.exponentialRampToValueAtTime(end,t+.11);
+      source.connect(gain);
+    } else {
+      source.buffer = air;
+      const filter = actx.createBiquadFilter();
+      filter.type = 'bandpass'; filter.frequency.value = 3400;
+      source.connect(filter).connect(gain);
+    }
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(volume,t+attack);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+duration);
+    gain.connect(musicBus); source.start(t); source.stop(t+duration+.01);
+  }
+  while (nextBeat < now+.22) {
+    const t=nextBeat, i=step%8, chord=chords[Math.floor(step/8)%4];
+    if (i===0 || i===5) chord.slice(1).forEach((note,j) =>
+      sound(t+j*.018,hz(note),i===0?.095:.055,beat*(i===0?6:3),.11));
+    if ([0,3,6].includes(i)) sound(t,hz(chord[0]+(i===3?7:0)),.24,beat*1.9,.035);
+    if (i===0 || i===4) sound(t,100,.25,.3,.006,42);
+    if (i%2) sound(t,0,.04,.09,.004);
+    if (i===2 || i===6) sound(t,0,.093,.16,.009);
+    step++; nextBeat += beat*.5;
+  }
+}
+
+// Decoded speech uses the same unlocked audio output as the soundtrack.
+const lines = new Map();
+let current;
+export function loadLine(key) {
+  if (!actx || lines.has(key)) return;
+  lines.set(key, fetch('assets/commentary/'+key+'.wav')
+    .then(r => r.arrayBuffer()).then(bytes => actx.decodeAudioData(bytes)).catch(() => null));
+}
+export function stopLine() {
+  if (current) { current.onended = null; current.stop(); current = null; }
+}
+export async function playLine(key, valid, done) {
+  if (!actx) return false;
+  loadLine(key);
+  const buffer = await lines.get(key);
+  if (!buffer || actx.state !== 'running' || !valid()) return false;
+  const src = current = actx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(actx.destination);
+  src.onended = () => { current = null; done(); };
+  src.start();
+  return true;
+}
+
+// Browsers only allow sound after a click or key press, so call this from an input handler.
+export function unlockAudio() {
+  if (!actx) {
+    try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch { /* no audio */ }
+  }
+  if (actx && actx.state === 'suspended') actx.resume();
+}
+
+// One "blip": a tone that slides from f0 to f1 Hz and fades out.
+function tone(f0, f1, dur, type = 'square', vol = 0.06) {
+  if (!actx) return;
+  const t = actx.currentTime, osc = actx.createOscillator(), gain = actx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(f0, t);
+  osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain).connect(actx.destination);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
+}
+
+export const sfx = {
+  coin: () => tone(420, 310, .085, 'sine', .022),
+  jump: () => tone(320, 760, 0.16, 'triangle', 0.09),
+  roll: () => tone(240, 110, 0.16, 'sawtooth', 0.035),
+  crash: () => { tone(220, 40, 0.55, 'sawtooth', 0.12); tone(90, 30, 0.6, 'square', 0.08); },
+  go: () => tone(125, 52, .19, 'sine', .085),
+  horn: () => { tone(311, 300, 0.7, 'sawtooth', 0.05); tone(392, 380, 0.7, 'sawtooth', 0.04); },
+  power: () => { tone(520, 1040, 0.12, 'triangle', 0.08); setTimeout(() => tone(780, 1560, 0.18, 'triangle', 0.07), 90); },
+  shield: () => { tone(900, 200, 0.35, 'sine', 0.1); tone(300, 120, 0.3, 'triangle', 0.06); },
+  win: () => { tone(660, 990, 0.15, 'triangle', 0.08); setTimeout(() => tone(990, 1320, 0.25, 'triangle', 0.08), 150); },
+};

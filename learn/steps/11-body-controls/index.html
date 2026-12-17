@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Body Rush · Step 11: Body controls</title>
+<link rel="stylesheet" href="styles.css" />
+<!-- Lets the code write `import * as THREE from 'three'` instead of the full CDN address. -->
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<!-- data-players tells src/config.js which mode to run -->
+<body data-players="1">
+<canvas id="game"></canvas>
+
+<div class="hud">
+  <div class="pill"><small>SCORE</small><span id="score">0</span></div>
+  <div class="pill coin"><small>COINS</small><span id="coins0">0</span></div>
+  <div class="pill"><small>BEST</small><span id="best">0</span></div>
+</div>
+
+<div id="side">
+  <div id="camwrap" class="cam-only">
+    <video id="video" playsinline muted></video>
+    <canvas id="ov"></canvas>
+    <div class="tag" id="camtag">camera</div>
+  </div>
+  <div class="chips grid cam-only" id="chips0">
+    <div class="chip" data-chip="0">◀ LEFT</div>
+    <div class="chip" data-chip="1">MID</div>
+    <div class="chip" data-chip="2">RIGHT ▶</div>
+    <div class="chip jump" data-chip="jump">JUMP</div>
+    <div class="chip duck" data-chip="duck">DUCK</div>
+  </div>
+  <details id="settings"></details>
+</div>
+
+<div id="overlay"></div>
+<div class="big" id="big0"></div>
+<div id="toast"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

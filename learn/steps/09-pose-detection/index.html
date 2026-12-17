@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Body Rush · Step 9: AI pose detection</title>
+<link rel="stylesheet" href="styles.css" />
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body data-players="1">
+<canvas id="game"></canvas>
+
+<div class="hud">
+  <div class="pill"><small>SCORE</small><span id="score">0</span></div>
+  <div class="pill coin"><small>COINS</small><span id="coins0">0</span></div>
+  <div class="pill"><small>BEST</small><span id="best">0</span></div>
+</div>
+
+<div id="side">
+  <div id="camwrap" class="cam-only">
+    <video id="video" playsinline muted></video>
+    <canvas id="ov"></canvas>
+    <div class="tag" id="camtag">camera</div>
+  </div>
+</div>
+
+<div id="overlay"></div>
+<div class="big" id="big0"></div>
+<div id="toast"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

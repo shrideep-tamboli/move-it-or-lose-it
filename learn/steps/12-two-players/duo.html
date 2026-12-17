@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Body Rush · Step 12: Two players (duo)</title>
+<link rel="stylesheet" href="styles.css" />
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<!-- Same code as index.html; data-players="2" switches on split screen and two-person tracking -->
+<body data-players="2" class="duo">
+<canvas id="game"></canvas>
+<div id="divider"></div>
+
+<div class="phud p1">
+  <div class="badge">P1</div>
+  <div class="pill coin"><small>COINS</small><span id="coins0">0</span></div>
+</div>
+<div class="phud p2">
+  <div class="badge">P2</div>
+  <div class="pill coin"><small>COINS</small><span id="coins1">0</span></div>
+</div>
+
+<div class="chips pchips p1" id="chips0">
+  <div class="chip" data-chip="0">◀</div><div class="chip" data-chip="1">MID</div><div class="chip" data-chip="2">▶</div>
+  <div class="chip jump" data-chip="jump">JUMP</div><div class="chip duck" data-chip="duck">DUCK</div>
+</div>
+<div class="chips pchips p2" id="chips1">
+  <div class="chip" data-chip="0">◀</div><div class="chip" data-chip="1">MID</div><div class="chip" data-chip="2">▶</div>
+  <div class="chip jump" data-chip="jump">JUMP</div><div class="chip duck" data-chip="duck">DUCK</div>
+</div>
+
+<div id="center">
+  <div class="pill" id="dist"><small>DISTANCE</small><span id="distV">0</span></div>
+  <div id="camwrap" class="cam-only">
+    <video id="video" playsinline muted></video>
+    <canvas id="ov"></canvas>
+    <div class="tag" id="camtag">camera</div>
+  </div>
+  <details id="settings"></details>
+</div>
+
+<div id="overlay"></div>
+<div class="big" id="big0"></div>
+<div class="big" id="big1"></div>
+<div id="toast"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
