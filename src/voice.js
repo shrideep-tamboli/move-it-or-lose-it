@@ -221,7 +221,7 @@ const matches = {
   distance: /(hundred|100) (more )?met(er|re)s/i, best: /new (personal )?(best|record)/i,
 };
 async function prepare(now) {
-  if (generation || now < nextRequest || !['localhost','127.0.0.1'].includes(location.hostname)) return;
+  if (generation || now < nextRequest || !(['localhost','127.0.0.1'].includes(location.hostname) || new URLSearchParams(location.search).get('ollama') === '1')) return;
   nextRequest = now + 90000;
   generation = new AbortController();
   const timeout = setTimeout(() => generation.abort(), 60000);
