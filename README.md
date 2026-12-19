@@ -12,6 +12,11 @@ Everything runs in the browser. There is no backend: the pose model runs on your
 
 ## What's new
 
+- **Names and online leaderboard**: type your name on the menu before playing (two names in 2-player mode). Solo scores go to an online leaderboard with separate boards for camera and keyboard play, and for endless runs and the daily challenge. Names are filtered for rude words and scores are sanity-checked on the server (`api/leaderboard.mjs`). The leaderboard needs a Redis database connected to the Vercel project (see *Online leaderboard setup* below); without it the game just says the leaderboard is offline.
+- **Daily challenge**: pick *Daily challenge* on the menu for today's course (by UTC date). Everyone gets exactly the same obstacles, coins and power-ups, and difficulty rises with distance on a fixed curve instead of adapting to you. It has its own daily leaderboard.
+- **Dodge combo**: every obstacle you dodge (jump, duck, side-step or run over it on the roofs) builds a streak; every 5 in a row adds ×1 to your distance score, up to ×5. A hit taken by a hoverboard ends the streak.
+- **Workout stats**: the results show jumps, squats/rolls and side-steps, plus a rough calorie estimate in camera mode.
+- **Badges**: 12 achievements (1 km club, coin magnet, untouchable, rooftop runner, on the board…) saved per player name in this browser; see them under *Badges* on the menu.
 - **Faster body tracking**: the camera asks for 60 fps, and quick, deliberate moves (side-steps, hops, squats) trigger while you are still moving rather than after you finish. Voice commands have been removed; race commentary stays. The camera preview shows camera fps, pose-model time and game fps.
 - **Full-body running**: each runner gets a skeleton fitted to its model at load time (hips, knees, ankles, spine, shoulders, elbows). Legs stride with knee drive and flat-footed landings, bent arms pump opposite the legs, and the shoulders twist against the hips.
 - **Hoverboards on demand**: you carry one hoverboard at the start of each run and earn another every 500 m (up to three). Raise one hand above your head for half a second (or press E; P2 presses Shift) to ride one. It takes one hit for you. Board pickups still work as before.
@@ -53,6 +58,15 @@ or double-click `Start Move It or Lose It.bat` on Windows. The first load needs 
 
 Then open http://localhost:8765 in Chrome (or http://localhost:8765/duo.html for two players).
 
+## Online leaderboard setup
+
+The leaderboard is one Vercel Function, `api/leaderboard.mjs`, storing scores in Upstash Redis:
+
+1. In the Vercel dashboard open this project → **Storage** → **Create Database** → **Upstash for Redis** (Marketplace, free plan) and connect it to the project. This adds `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_URL`/`KV_REST_API_TOKEN`).
+2. Redeploy. `GET /api/leaderboard?board=endless-camera` should now answer with a (empty) list instead of 503.
+
+Played from a local web server there is no `/api`, so the game shows the leaderboard as offline.
+
 ## How the code is organised
 
 Both pages load the same code. `<body data-players="1|2">` tells `src/config.js` which mode to run.
@@ -69,6 +83,9 @@ body-rush/
     ├── utils.js          small helpers
     ├── audio.js          synthesised sound effects
     ├── voice.js          race commentary (spoken calls + captions)
+    ├── voices.js         character grunts and whooshes (clips in assets/voices)
+    ├── progress.js       player names, badges, workout estimate
+    ├── leaderboard.js    talks to the online leaderboard
     ├── world/            3D graphics (Three.js)
     │   ├── assets.js         loads the .glb models, prepares characters, portraits and icons
     │   ├── painterly.js      Arcane-style character shading and painted skin
@@ -86,6 +103,7 @@ body-rush/
     │   ├── state.js          the shared game state + list of states
     │   ├── runner.js         a player's runner: lanes, jump, roll, gravity
     │   ├── course.js         generating obstacles/coins + fairness rules
+    │   ├── rng.js            seeded random numbers for the daily challenge
     │   ├── collisions.js     crash and coin detection
     │   └── game.js           start, countdown, crash, game over, scoring
     ├── vision/           body tracking

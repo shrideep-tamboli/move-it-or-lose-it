@@ -30,6 +30,11 @@ export const runners = TRACK_OFFSETS.map((ox, i) => ({
   crashed: false,
   coins: 0,
   boards: 0,        // hoverboards carried, ridden on demand (useBoard)
+  combo: 0,         // obstacles dodged in a row (see trackDodges in game.js)
+  bestCombo: 0,
+  stats: { jumps: 0, ducks: 0, steps: 0 },   // moves made this run (workout summary)
+  roofDistance: 0,  // metres run on train roofs this run
+  saves: 0,         // hits a hoverboard took this run
   nextBoardAt: 0,   // distance at which the next hoverboard is earned
 }));
 
@@ -55,12 +60,14 @@ export function roll(r) {                 // keyboard roll: fixed length, also f
   r.jumpBuffer = 0;
   sfx.roll();
   say('huh', chosenCharacters[r.i], r.i);
+  if (game.state === 'playing') r.stats.ducks++;
 }
 export function startDuck(r) {            // body-tracking duck: rolls while you stay down (min 0.35 s)
   if (!controlsActive()) return;
   r.rollT = Math.max(r.rollT, 0.35);
   sfx.roll();
   say('huh', chosenCharacters[r.i], r.i);
+  if (game.state === 'playing') r.stats.ducks++;
 }
 
 export function resetRunner(r, lane = 1) {
@@ -69,6 +76,7 @@ export function resetRunner(r, lane = 1) {
     spin: 0, fall: 0, shake: 0, flip: false, flipT: 0, landT: 0, crashed: false, coins: 0,
     power: noPowers(), jetT: 0, invuln: 0,
     boards: BOARD_STASH.start, nextBoardAt: BOARD_STASH.every,
+    combo: 0, bestCombo: 0, stats: { jumps: 0, ducks: 0, steps: 0 }, roofDistance: 0, saves: 0,
   });
 }
 
@@ -96,7 +104,7 @@ export function updateRunner(r, dt) {
     // Change lane one step at a time — but not into the side of a train (unless you're up on the roofs).
     if (r.wantLane !== r.lane && Math.abs(r.x - LANE_X[r.lane]) < 0.9) {
       const next = r.lane + Math.sign(r.wantLane - r.lane);
-      if (!trainBeside(next, r.y)) { laneWhoosh(next - r.lane, r.i); r.lane = next; }
+      if (!trainBeside(next, r.y)) { laneWhoosh(next - r.lane, r.i); r.lane = next; if (game.state === 'playing') r.stats.steps++; }
     }
     if (r.jumpBuffer > 0) {
       r.jumpBuffer -= dt;
@@ -108,6 +116,7 @@ export function updateRunner(r, dt) {
         r.rollT = 0; r.jumpBuffer = 0;
         sfx.jump();
         say(superJump ? 'hooo' : 'hoo', chosenCharacters[r.i], r.i);
+        if (game.state === 'playing') r.stats.jumps++;
       }
     }
   }

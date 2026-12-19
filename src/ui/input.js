@@ -5,7 +5,9 @@ import { runners, moveLane, jump, roll, changeCharacter } from '../game/runner.j
 import { saveCharacters } from '../config.js';
 import * as screens from './screens.js';
 import { setQuality } from '../world/post.js';
-import { startRun, startCountdown, togglePause, primaryAction, resetWins, resetRun, rideBoard } from '../game/game.js';
+import { startRun, startCountdown, togglePause, primaryAction, resetWins, resetRun, rideBoard, setRunMode } from '../game/game.js';
+import { names, setName, checkName } from '../progress.js';
+import { fetchBoard } from '../leaderboard.js';
 import { startCamera, beginCalibration, visionReady } from '../vision/vision.js';
 import { unlockAudio, musicEnabled, setMusicEnabled } from '../audio.js';
 import { toast } from './dom.js';
@@ -25,6 +27,25 @@ function recalibrate() {
   else toast('Start with the camera to calibrate');
 }
 
+// Everyone needs a usable name before a run (it goes on the leaderboard and the results).
+function namesReady() {
+  for (let i = 0; i < PLAYER_COUNT; i++) {
+    const input = document.getElementById('name' + i);
+    const res = checkName(input ? input.value : names[i]);
+    if (res.error) {
+      toast((PLAYER_COUNT === 2 ? `P${i + 1}: ` : '') + res.error, 2600);
+      input?.focus(); input?.classList.add('bad');
+      return false;
+    }
+    setName(i, res.name);
+  }
+  return true;
+}
+function openLeaderboard(view) {
+  const id = screens.leaderboardScreen(view);
+  fetchBoard(id).then(res => screens.fillLeaderboard(id, res));
+}
+
 const BUTTONS = {
   music: (btn) => {
     setMusicEnabled(!musicEnabled());
@@ -32,8 +53,16 @@ const BUTTONS = {
     btn.classList.toggle('on', musicEnabled());
     btn.setAttribute('aria-pressed', String(musicEnabled()));
   },
-  camera: startCamera,
-  keyboard: () => { game.mode = 'keyboard'; startRun(); toast(KEY_HELP, 4500); },
+  camera: () => { if (namesReady()) startCamera(); },
+  keyboard: () => { if (!namesReady()) return; game.mode = 'keyboard'; startRun(); toast(KEY_HELP, 4500); },
+  runmode: (btn) => { setRunMode(btn.dataset.m); resetRun(); screens.menu(); },
+  leaderboard: () => openLeaderboard({ daily: game.runMode === 'daily', camera: true }),
+  lbtab: (btn) => {
+    const view = { ...screens.lbState() };
+    if (btn.dataset.daily != null) view.daily = btn.dataset.daily === '1';
+    if (btn.dataset.camera != null) view.camera = btn.dataset.camera === '1';
+    openLeaderboard(view);
+  },
   run: startRun,
   resume: startCountdown,
   recalibrate,
@@ -52,9 +81,21 @@ export function setupInput() {
     btn.blur();
   });
 
+  // Names are saved as they're typed.
+  document.addEventListener('input', (e) => {
+    const m = /^name(\d)$/.exec(e.target.id || '');
+    if (!m) return;
+    e.target.classList.remove('bad');
+    setName(+m[1], e.target.value);
+  });
+
   window.addEventListener('keydown', (e) => {
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (e.target.tagName === 'SELECT') return;
+    if (e.target.closest?.('input, textarea')) {            // typing a name: no game keys
+      if (k === 'Enter') e.target.blur();
+      return;
+    }
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(k)) e.preventDefault();
     if (e.repeat) return;
     unlockAudio();

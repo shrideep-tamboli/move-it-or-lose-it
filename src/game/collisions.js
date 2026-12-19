@@ -36,6 +36,8 @@ export function hitObstacle(r) {
 export function absorbHit(r, o) {
   if (r.power.board <= 0) return false;
   r.power.board = 0;
+  r.combo = 0; r.saves++;                       // a hit ends the dodge streak
+  (o.dodged ||= [])[r.i] = true;               // and this obstacle doesn't count as a dodge
   r.invuln = 1.0;
   if (o.type === 'train') { r.y = ROOF_Y + 0.05; r.vy = 5; }
   r.shake = 0.3;

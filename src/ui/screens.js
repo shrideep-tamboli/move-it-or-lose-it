@@ -6,9 +6,36 @@ import { showCard } from './dom.js';
 import { graphics } from '../world/post.js';
 import { musicEnabled } from '../audio.js';
 import { voiceControls } from '../voice.js';
+import { names, displayName, BADGES, badgesOf, checkName } from '../progress.js';
+import { game } from '../game/state.js';
+import { boardLabel, boardId, todayUTC, leaderboard } from '../leaderboard.js';
 
 const DUO = PLAYER_COUNT === 2;
-const who = (i) => `<span style="color:${COLORS[i]}">${NAMES[i]}</span>`;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const who = (i) => `<span style="color:${COLORS[i]}">${esc(displayName(i))}</span>`;
+
+// Name fields (required before playing). In 2-player mode, one per player.
+const nameFields = () => `<div class="names">${(DUO ? [0, 1] : [0]).map(i => `
+  <label class="namefield${DUO ? ' p' + (i + 1) : ''}"><span>${DUO ? NAMES[i] + ' name' : 'Your name'}</span>
+    <input id="name${i}" maxlength="14" autocomplete="off" spellcheck="false" placeholder="${DUO ? 'Player ' + (i + 1) : 'Type your name'}" value="${esc(names[i])}">
+  </label>`).join('')}
+  <p class="note">Names appear on the public leaderboard. A first name or nickname is best.</p></div>`;
+// Endless or today's daily challenge (1 player).
+const runModes = () => `
+  <div class="quality" role="group" aria-label="Run mode">
+    <span>Mode</span>
+    ${[['endless', 'Endless'], ['daily', 'Daily challenge']].map(([m, label]) => `<button class="seg${game.runMode === m ? ' on' : ''}" data-action="runmode" data-m="${m}" aria-pressed="${game.runMode === m}">${label}</button>`).join('')}
+    <button class="seg" data-action="leaderboard">🏆 Leaderboard</button>
+  </div>
+  ${game.runMode === 'daily' ? `<p class="note">Today's course (${todayUTC()}, UTC) is the same for everyone, with its own leaderboard.</p>` : ''}`;
+// Badge shelf for the player whose name is typed in.
+const badgeShelf = () => {
+  const n = checkName(names[0]).name;
+  if (DUO || !n) return '';
+  const have = new Set(badgesOf(n));
+  return `<details class="note badges"><summary>Badges · ${have.size}/${BADGES.length}</summary>
+    <div class="badgegrid">${BADGES.map(b => `<span class="badge-item${have.has(b.id) ? ' got' : ''}" title="${esc(b.hint)}">${b.icon} ${esc(b.name)}</span>`).join('')}</div></details>`;
+};
 const MOVES = (side = 'Step sideways to switch lanes', up = 'Hop to jump hurdles', down = 'Squat to roll under gates') => `
   <ul class="moves">
     <li><b>Step</b>${side.replace(/^Step\s*/i, '')}</li>
@@ -58,6 +85,7 @@ export function menu(error = lastError) {
     ${MOVES()}
     <p>Stand side by side about 2.5 m from the camera with an arm's length between you.
        <strong style="color:var(--p1)">Left is P1</strong>, <strong style="color:var(--p2)">right is P2</strong>.</p>
+    ${nameFields()}
     <div class="actions">
       <button class="btn primary" data-action="camera">Race with camera</button>
       <button class="btn" data-action="keyboard">Race with keyboard</button>
@@ -73,11 +101,14 @@ export function menu(error = lastError) {
     ${picker()}
     ${MOVES()}
     ${SOLO_GUIDE}
+    ${nameFields()}
+    ${runModes()}
     <div class="actions">
       <button class="btn primary" data-action="camera">Play with camera</button>
       <button class="btn" data-action="keyboard">Play with keyboard</button>
       <a class="btn ghost" href="duo.html">2 players</a>
     </div>
+    ${badgeShelf()}
     ${quality()}
     ${voiceControls()}
     <p class="note err">${error}</p>
@@ -142,7 +173,19 @@ export function lost(missing) {
     : `<h2>Where did you go?</h2><p>Step back into the camera view to keep running. Not being picked up? Click yourself in the camera preview.</p>`);
 }
 
-export function soloGameOver({ score, coins, best, isBest, camera, tip, summary }) {
+// What you did this run: combo, moves and (camera only) an estimated calorie burn.
+const runSummary = (run) => `
+  <div class="runsum">
+    <span><b>${run.distance}</b> m</span>
+    <span>best combo <b>${run.bestCombo}</b></span>
+    <span><b>${run.jumps}</b> jumps</span>
+    <span><b>${run.ducks}</b> ${run.camera ? 'squats' : 'rolls'}</span>
+    <span><b>${run.steps}</b> side-steps</span>
+    ${run.calories != null ? `<span title="Rough estimate for a 60 kg player">≈ <b>${run.calories}</b> kcal</span>` : ''}
+  </div>`;
+const badgeList = (list) => list?.length ? `<div class="newbadges">${list.map(b => `<span class="badge-item got">${b.icon} ${esc(b.name)}</span>`).join('')}</div>` : '';
+
+export function soloGameOver({ score, coins, best, isBest, camera, tip, summary, run, board }) {
   showCard(`
     <h2 class="big-h">${isBest ? 'New best' : 'You lost it'}</h2>
     <div class="stats">
@@ -150,6 +193,10 @@ export function soloGameOver({ score, coins, best, isBest, camera, tip, summary 
       <div><small>COINS</small>${coins}</div>
       <div><small>BEST</small>${best}</div>
     </div>
+    ${run ? runSummary(run) : ''}
+    ${run?.badges?.length ? `<p class="note">New badge${run.badges.length > 1 ? 's' : ''}!</p>${badgeList(run.badges)}` : ''}
+    <div class="lb" id="lbbox"><h3>${esc(boardLabel(board || 'endless-keyboard'))}</h3>
+      <p class="note">${checkName(run?.name).name ? 'Saving your score…' : 'Add your name on the menu to join the leaderboard.'}</p></div>
     ${summary ? `<div class="crash-summary"><h3>Crash summary</h3>
       <p>${summary.name} in the ${summary.lane} lane at ${summary.distance} m. You were ${summary.action} at impact.</p>
       <p><strong>Next time</strong> ${summary.advice}</p></div>` : tip ? `<p class="note">Coach · ${tip}</p>` : ''}
@@ -161,13 +208,16 @@ export function soloGameOver({ score, coins, best, isBest, camera, tip, summary 
   `);
 }
 
-export function duoGameOver({ losers, coins, wins, distance, camera }) {
+export function duoGameOver({ losers, coins, wins, distance, camera, runs }) {
   const headline = losers.length === 2 ? "Dead heat" : `${who(losers[0] === 0 ? 1 : 0)} moved it`;
   const stat = (i) => `
     <div>
-      <div class="who" style="color:${COLORS[i]}">${NAMES[i]} ${losers.includes(i) ? '<span class="lose">· crashed</span>' : '<span class="win">· survived</span>'}</div>
+      <div class="who" style="color:${COLORS[i]}">${esc(displayName(i))} ${losers.includes(i) ? '<span class="lose">· crashed</span>' : '<span class="win">· survived</span>'}</div>
       <div class="num">${coins[i]} <small>COINS</small></div>
       <small>MATCH WINS: ${wins[i ? 'p2' : 'p1']}</small>
+      ${runs?.[i] ? `<div class="runsum small">
+        <span>combo <b>${runs[i].bestCombo}</b></span><span><b>${runs[i].jumps}</b> jumps</span><span><b>${runs[i].ducks}</b> ${camera ? 'squats' : 'rolls'}</span>
+        ${runs[i].calories != null ? `<span>≈ <b>${runs[i].calories}</b> kcal</span>` : ''}</div>${badgeList(runs[i].badges)}` : ''}
     </div>`;
   showCard(`
     <h2 class="big-h">${headline}</h2>
@@ -180,4 +230,45 @@ export function duoGameOver({ losers, coins, wins, distance, camera }) {
     <button class="btn" data-action="resetWins">Reset wins</button>
     <button class="btn" data-action="menu">Change runners</button>
   `);
+}
+
+// ---- leaderboards ----
+const rows = (top, me) => top.length
+  ? `<ol class="lbrows">${top.map((e, i) => `<li class="${me && e.name.toLowerCase() === me.toLowerCase() ? 'me' : ''}">
+      <span class="rk">${i + 1}</span><span class="nm">${esc(e.name)}</span><span class="sc">${e.score}</span>
+      <span class="dt">${e.distance != null ? e.distance + ' m' : ''}</span></li>`).join('')}</ol>`
+  : '<p class="note">No scores yet. Be the first!</p>';
+const offlineNote = (res) => `<p class="note">${esc(res.error || 'Leaderboard offline')}${leaderboard.status === 'offline' ? ' · scores are only saved online on the live site once the leaderboard database is connected.' : ''}</p>`;
+
+// Fill in the results card once the score has been posted.
+export function showBoardResult(res, name, extraBadges = []) {
+  const box = document.getElementById('lbbox');
+  if (!box) return;
+  const head = box.querySelector('h3').outerHTML;
+  if (res.error) { box.innerHTML = head + offlineNote(res); return; }
+  const where = res.rank ? `You're <b>#${res.rank}</b> of ${res.total}${res.improved ? ' · new personal best on this board!' : ` · your best here is ${res.best}`}` : '';
+  box.innerHTML = head + `<p class="note">${where}</p>` + rows(res.top, name) + (extraBadges.length ? badgeList(extraBadges) : '');
+}
+
+// The leaderboard screen from the menu: Endless / Daily × Camera / Keyboard.
+let lbView = { daily: false, camera: true };
+export const lbState = () => lbView;
+export function leaderboardScreen(view = lbView) {
+  lbView = view;
+  const id = boardId({ daily: view.daily, camera: view.camera });
+  const tab = (label, on, action, data) => `<button class="seg${on ? ' on' : ''}" data-action="${action}" ${data}>${label}</button>`;
+  showCard(`
+    <h2>Leaderboard</h2>
+    <div class="quality">${tab('Endless', !view.daily, 'lbtab', 'data-daily="0"')}${tab(`Daily (${todayUTC()})`, view.daily, 'lbtab', 'data-daily="1"')}</div>
+    <div class="quality">${tab('📷 Camera', view.camera, 'lbtab', 'data-camera="1"')}${tab('⌨️ Keyboard', !view.camera, 'lbtab', 'data-camera="0"')}</div>
+    <div class="lb" id="lbbox"><h3>${esc(boardLabel(id))}</h3><p class="note">Loading…</p></div>
+    <button class="btn" data-action="menu">Back</button>
+  `);
+  return id;
+}
+export function fillLeaderboard(id, res) {
+  const box = document.getElementById('lbbox');
+  if (!box || !box.querySelector('h3')?.textContent.includes(boardLabel(id))) return;
+  const head = box.querySelector('h3').outerHTML;
+  box.innerHTML = head + (res.error ? offlineNote(res) : rows(res.top, checkName(names[0]).name) + `<p class="note">${res.total} player${res.total === 1 ? '' : 's'}</p>`);
 }

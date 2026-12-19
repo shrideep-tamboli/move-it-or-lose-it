@@ -4,9 +4,10 @@
 import { game } from './state.js';
 import { LANE_X, START_SPEED, MAX_SPEED, VIEW_AHEAD, TRACK_OFFSETS, PLAYER_D, ROOF_Y, RAMP_LEN, STEP_UP, POWERUPS, JET_Y } from '../config.js';
 import { buildObstacleMesh, buildCoinMesh, buildPowerMesh, removeMesh, TRAIN_MODELS } from '../world/meshes.js';
-import { clamp, rand, pick } from '../utils.js';
+import { clamp, pick } from '../utils.js';
 import { sfx } from '../audio.js';
 import { director, reactionWindow, safeRoute, passedObstacle } from './director.js';
+import { crandom, crand, cpick, cshuffle } from './rng.js';
 
 export const course = { obstacles: [], coins: [], powers: [], spawnS: 0, nextPowerS: 0, reserve: null, routes: [0, 1, 2] };
 
@@ -21,7 +22,7 @@ function addObstacle(type, lane, s, len = 0.3, extra = {}) {
   return o;
 }
 function addTrain(lane, s, len, withRamp, vel = 0) {
-  const model = len <= 13 ? pick(TRAIN_MODELS.short) : pick(TRAIN_MODELS.long);
+  const model = len <= 13 ? cpick(TRAIN_MODELS.short) : cpick(TRAIN_MODELS.long);
   const t = addObstacle('train', lane, s, len, { model, vel, moving: vel > 0 });
   if (withRamp) t.ramp = addObstacle('ramp', lane, s - RAMP_LEN, RAMP_LEN);
   return t;
@@ -99,9 +100,21 @@ function roofCoins(t) {
   for (let z = 1.2; z < t.len - 0.6; z += 2.2) addCoin(t.lane, t.s + z, ROOF_Y + 1.0);
 }
 
+// ---- the daily challenge ----
+// Everyone must get the same course, so difficulty and speed don't adapt to the player: they rise with
+// distance on a fixed curve, and each row is built from its own position rather than the moment it spawns.
+export const dailyRating = (d) => clamp(0.3 + d / 2500, 0, 1);
+export function dailySpeed(d) {
+  const r = dailyRating(d), tier = r > 0.72 ? 2 : r > 0.42 ? 1 : 0;
+  return Math.min([START_SPEED + 1.5, START_SPEED + 5, MAX_SPEED][tier], START_SPEED + d * 0.009);
+}
+const rowAt = (s) => (game.daily ? Math.max(0, s - VIEW_AHEAD) : game.d);
+const rowSpeed = (s) => (game.daily ? dailySpeed(rowAt(s)) : game.speed);
+
 // ---- generating one row of obstacles at distance s ----
 function makeRow(s) {
-  const difficulty = Math.max(clamp((game.speed - START_SPEED) / (MAX_SPEED - START_SPEED), 0, 1), game.ai.rating);
+  const at = rowAt(s), speed = rowSpeed(s), rating = game.daily ? dailyRating(at) : game.ai.rating;
+  const difficulty = Math.max(clamp((speed - START_SPEED) / (MAX_SPEED - START_SPEED), 0, 1), rating);
   const row = [];
 
   // Moving trains: a lane is first kept clear for a stretch ahead, then a train is launched into it
@@ -109,59 +122,59 @@ function makeRow(s) {
   // so you always have somewhere to go.
   const res = course.reserve;
   if (res && s >= res.trainS) {
-    const len = pick([12, 18]), vel = rand(6, 9) + difficulty * 5;
+    const len = cpick([12, 18]), vel = crand(6, 9) + difficulty * 5;
     clearPath(res.lane, res.startS, s + len);
     row.push(addTrain(res.lane, s, len, false, vel));
     course.reserve = null;
-  } else if (!res && game.d > 25 && Math.random() < 0.2 + 0.2 * difficulty + game.ai.rating * 0.08) {
+  } else if (!res && at > 25 && crandom() < 0.2 + 0.2 * difficulty + rating * 0.08) {
     // The rival watches the lane the runner is favoring and occasionally sends a train
     // there after a long, clearly telegraphed approach. Fairness reservations still apply.
-    const watchedLane = game.ai.predictedLane ?? 1;
-    const lane = Math.random() < game.ai.rating * 0.62 ? watchedLane : pick([0, 1, 2]);
+    const watchedLane = game.daily ? cpick([0, 1, 2]) : game.ai.predictedLane ?? 1;
+    const lane = crandom() < rating * 0.62 ? watchedLane : cpick([0, 1, 2]);
     if (!laneBusy(lane, s - 4, s + 4)) course.reserve = { lane, startS: s, trainS: s + 115 };
   }
   const blocked = course.reserve ? course.reserve.lane : row.length ? row[0].lane : -1;
   const open = (l) => l !== blocked;
 
-  if (blocked < 0 && Math.random() < 0.14 + 0.18 * difficulty) {   // a wall of two trains (often with a ramp to climb it)
-    const lanes = [0, 1, 2].sort(() => Math.random() - 0.5).slice(0, 2);
-    const len = pick([18, 22]);
-    const rampLane = Math.random() < 0.6 ? lanes[0] : -1;
+  if (blocked < 0 && crandom() < 0.14 + 0.18 * difficulty) {   // a wall of two trains (often with a ramp to climb it)
+    const lanes = cshuffle([0, 1, 2]).slice(0, 2);
+    const len = cpick([18, 22]);
+    const rampLane = crandom() < 0.6 ? lanes[0] : -1;
     if (lanes.every(l => !trainConflict(l, s - RAMP_LEN, s + len) && !laneBusy(l, s - RAMP_LEN - 2, s + len))) {
       for (const l of lanes) {
         const t = addTrain(l, s, len, l === rampLane);
         row.push(t);
-        if (t.ramp && Math.random() < 0.8) roofCoins(t);
+        if (t.ramp && crandom() < 0.8) roofCoins(t);
       }
     }
   }
   if (!row.length || (row.length === 1 && row[0].moving)) {   // 1 or 2 single obstacles
-    const n = blocked >= 0 ? 1 : Math.random() < 0.3 + 0.35 * difficulty ? 2 : 1;
-    const lanes = [0, 1, 2].filter(open).sort(() => Math.random() - 0.5).slice(0, n);
+    const n = blocked >= 0 ? 1 : crandom() < 0.3 + 0.35 * difficulty ? 2 : 1;
+    const lanes = cshuffle([0, 1, 2].filter(open)).slice(0, n);
     for (const l of lanes) {
       if (laneBusy(l, s - 3, s + 3)) continue;
-      const r = Math.random();
+      const r = crandom();
       let type = r < 0.42 ? 'train' : r < 0.72 ? 'hurdle' : 'gate';
       if (type === 'train') {
-        const len = pick([12, 18, 22]);
-        const withRamp = Math.random() < 0.5;
+        const len = cpick([12, 18, 22]);
+        const withRamp = crandom() < 0.5;
         const a = withRamp ? s - RAMP_LEN : s;
-        if (trainConflict(l, a, s + len) || laneBusy(l, a - 2, s + len)) type = Math.random() < 0.5 ? 'hurdle' : 'gate';
+        if (trainConflict(l, a, s + len) || laneBusy(l, a - 2, s + len)) type = crandom() < 0.5 ? 'hurdle' : 'gate';
         else {
           const t = addTrain(l, s, len, withRamp);
           row.push(t);
-          if (withRamp && Math.random() < 0.7) roofCoins(t);
+          if (withRamp && crandom() < 0.7) roofCoins(t);
           continue;
         }
       }
-      row.push(addObstacle(type, l, s, 0.3, { variant: type === 'hurdle' && Math.random() < 0.4 ? 'barrier' : 'hurdle' }));
+      row.push(addObstacle(type, l, s, 0.3, { variant: type === 'hurdle' && crandom() < 0.4 ? 'barrier' : 'hurdle' }));
     }
   }
 
   // Prefer a reachable clear lane for the next row. Existing train reservations and
   // long trains also count as blocked. Remove newly placed hazards if no route remains.
   const occupied = [0, 1, 2].filter(l => laneBusy(l, s - 1, s + 3) || trainIn(l, s - 1, s + 3));
-  let routes = safeRoute(occupied, course.routes, s - (course.lastRowS ?? s - 25), game.speed);
+  let routes = safeRoute(occupied, course.routes, s - (course.lastRowS ?? s - 25), speed);
   if (!routes.length) {
     const protect = course.routes[0] ?? 1;
     for (const o of course.obstacles.filter(o => o.lane === protect && o.s >= s - RAMP_LEN && o.s <= s && row.includes(o))) {
@@ -171,15 +184,15 @@ function makeRow(s) {
       }
       row.splice(row.indexOf(o), 1);
     }
-    routes = safeRoute([0, 1, 2].filter(l => laneBusy(l, s - 1, s + 3)), course.routes, s - (course.lastRowS ?? s - 25), game.speed);
+    routes = safeRoute([0, 1, 2].filter(l => laneBusy(l, s - 1, s + 3)), course.routes, s - (course.lastRowS ?? s - 25), speed);
   }
   course.routes = routes.length ? routes : course.routes;
   course.lastRowS = s;
 
-  if (Math.random() < 0.7) {                                 // a line of coins in a lane without a train
+  if (crandom() < 0.7) {                                     // a line of coins in a lane without a train
     const free = [0, 1, 2].filter(l => open(l) && !trainIn(l, s - 4, s + 16));
     if (free.length) {
-      const l = Math.random() < 0.75 ? (course.routes.find(l => free.includes(l)) ?? pick(free)) : pick(free);
+      const l = crandom() < 0.75 ? (course.routes.find(l => free.includes(l)) ?? cpick(free)) : cpick(free);
       const ob = row.find(o => o.lane === l);
       if (ob && ob.type === 'hurdle') {       // arc over the hurdle
         for (let i = -3; i <= 3; i++) addCoin(l, s + 0.15 + i * 1.7, 1.0 + 1.25 * (1 - (i / 3) ** 2));
@@ -196,9 +209,10 @@ function makeRow(s) {
     const free = [0, 1, 2].filter(l => open(l) && !laneBusy(l, s + 4, s + 10) && !trainIn(l, s, s + 12));
     if (free.length) {
       const kinds = Object.keys(POWERUPS);
-      const kind = director.skill < 0.4 && Math.random() < 0.55 ? pick(['board', 'sneakers']) : pick(kinds);
-      addPower(kind, course.routes.find(l => free.includes(l)) ?? pick(free), s + 7);
-      course.nextPowerS = s + rand(180, 300);
+      const skill = game.daily ? 0.5 : director.skill;
+      const kind = skill < 0.4 && crandom() < 0.55 ? cpick(['board', 'sneakers']) : cpick(kinds);
+      addPower(kind, course.routes.find(l => free.includes(l)) ?? cpick(free), s + 7);
+      course.nextPowerS = s + crand(180, 300);
     }
   }
 }
@@ -207,7 +221,7 @@ function makeRow(s) {
 export function spawn() {
   while (course.spawnS < game.d + VIEW_AHEAD) {
     makeRow(course.spawnS);
-    course.spawnS += Math.max(19, game.speed * Math.max(1.4, reactionWindow() + 0.4)) + rand(0, 12);
+    course.spawnS += Math.max(19, rowSpeed(course.spawnS) * Math.max(1.4, reactionWindow() + 0.4)) + crand(0, 12);
   }
 }
 
@@ -226,7 +240,7 @@ export function cleanup() {
     if (o.s + o.len < game.d - 14) {
       if (!o.learned && o.type !== 'ramp' && game.state === 'playing') {
         o.learned = true; game.ai.clean++; passedObstacle();
-        if (game.ai.clean % 3 === 0) game.ai.rating = Math.min(1, game.ai.rating + 0.035);
+        if (game.ai.clean % 3 === 0 && !game.daily) game.ai.rating = Math.min(1, game.ai.rating + 0.035);
       }
       o.meshes.forEach(removeMesh); return false;
     }

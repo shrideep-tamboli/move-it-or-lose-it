@@ -2,7 +2,11 @@
 import { START_SPEED, MAX_SPEED, ACCEL, PLAYER_COUNT, BOARD_STASH, NAMES } from '../config.js';
 import { game } from './state.js';
 import { runners, resetRunner, updateRunner, jump, useBoard } from './runner.js';
-import { course, resetCourse, spawn, cleanup, moveTrains } from './course.js';
+import { course, resetCourse, spawn, cleanup, moveTrains, dailyRating, dailySpeed } from './course.js';
+import { seedCourse } from './rng.js';
+import { PLAYER_D, ROOF_Y } from '../config.js';
+import { displayName, checkName, awardBadges, calories } from '../progress.js';
+import { boardId, submitScore, todayUTC } from '../leaderboard.js';
 import { hitObstacle, absorbHit, collectCoins, collectPowers } from './collisions.js';
 import { fx } from '../world/effects.js';
 import { scrollWorld } from '../world/environment.js';
@@ -21,8 +25,15 @@ export const records = {
   wins: Object.assign({ p1: 0, p2: 0 }, store.get('bodyrush.duoWins', {})),
 };
 
+// 'endless' or 'daily' (1 player only): the daily challenge is the same seeded course for everyone today.
+game.runMode = store.get('mioli.runMode', 'endless');
+export function setRunMode(mode) { game.runMode = mode; store.set('mioli.runMode', mode); }
+
 export function resetRun() {
   resetDirector();
+  game.daily = PLAYER_COUNT === 1 && game.runMode === 'daily' ? todayUTC() : null;
+  seedCourse(game.daily ? 'move-it-or-lose-it/' + game.daily : null);
+  game.runTime = 0;
   resetCourse();
   game.d = 0;
   game.prevD = 0;
@@ -105,12 +116,29 @@ function crash(crashedRunners) {
 function gameOver() {
   game.state = 'over';
   const camera = game.mode === 'camera';
+  const runs = runners.map(r => ({
+    name: displayName(r.i), distance: Math.floor(game.d), coins: r.coins, bestCombo: r.bestCombo, saves: r.saves,
+    roofDistance: Math.floor(r.roofDistance), daily: game.daily, camera, seconds: Math.max(1, Math.round(game.runTime)),
+    ...r.stats, calories: camera ? calories(r.stats, game.runTime) : null,
+  }));
   if (PLAYER_COUNT === 1) {
     const isBest = game.score > records.best;
     if (isBest) { records.best = game.score; store.set('bodyrush.best', records.best); }
-    screens.soloGameOver({ score: game.score, coins: runners[0].coins, best: records.best, isBest, camera, tip: game.coachTip, summary: game.crashSummary });
+    const run = { ...runs[0], score: game.score };
+    const named = checkName(run.name).name;
+    const board = boardId({ daily: !!game.daily, camera, date: game.daily || undefined });
+    run.badges = named ? awardBadges(named, run) : [];
+    screens.soloGameOver({ score: game.score, coins: runners[0].coins, best: records.best, isBest, camera, tip: game.coachTip, summary: game.crashSummary, run, board });
+    // Post the score; the results card fills in the leaderboard when the answer arrives.
+    if (named) submitScore({ board, name: named, score: run.score, distance: run.distance, coins: run.coins, seconds: run.seconds, combo: run.bestCombo })
+      .then(res => {
+        const extra = res.rank != null ? awardBadges(named, { ...run, rank: res.rank }) : [];
+        if (game.state === 'over') screens.showBoardResult(res, named, extra);
+      });
     return;
   }
+  runs.forEach((run, i) => { const named = checkName(run.name).name; run.badges = named ? awardBadges(named, run) : []; });
+  game.duoRuns = runs;
   const winner = game.losers.length === 2 ? -1 : (game.losers[0] === 0 ? 1 : 0);
   if (winner >= 0) { records.wins[winner ? 'p2' : 'p1']++; store.set('bodyrush.duoWins', records.wins); }
   showDuoResult();
@@ -123,6 +151,7 @@ export function showDuoResult() {
     wins: records.wins,
     distance: Math.floor(game.d),
     camera: game.mode === 'camera',
+    runs: game.duoRuns,
   });
 }
 
@@ -130,6 +159,28 @@ export function resetWins() {
   records.wins.p1 = records.wins.p2 = 0;
   store.set('bodyrush.duoWins', records.wins);
   if (game.state === 'over') showDuoResult();
+}
+
+// ---- dodge combo ----
+// A dodge: an obstacle that was in your lane within ~1.3 s of reaching you, which you got past without
+// crashing (jumped it, ducked it, stepped out of its lane, or ran over it on the roofs). Every 5 dodges
+// in a row add ×1 to the distance score, up to ×5. A hit taken by a hoverboard ends the streak.
+export const comboMultiplier = (r) => Math.min(5, 1 + Math.floor(r.combo / 5));
+function trackDodges() {
+  for (const o of course.obstacles) {
+    if (o.type === 'ramp') continue;
+    const ahead = o.s - game.d;
+    for (const r of runners) {
+      if (r.crashed) continue;
+      if (ahead > 0 && ahead < game.speed * 1.3 && r.lane === o.lane) (o.threat ||= [])[r.i] = true;
+      if (o.threat?.[r.i] && !o.dodged?.[r.i] && o.s + o.len < game.d - PLAYER_D) {
+        (o.dodged ||= [])[r.i] = true;
+        const before = comboMultiplier(r);
+        r.combo++; r.bestCombo = Math.max(r.bestCombo, r.combo);
+        if (comboMultiplier(r) > before) toast(`${PLAYER_COUNT === 2 ? displayName(r.i) + ' · ' : ''}Combo ×${comboMultiplier(r)}!`, 1200);
+      }
+    }
+  }
 }
 
 // Called once per frame by main.js.
@@ -160,12 +211,20 @@ export function update(dt, now) {
 
   game.dz = 0;
   if (game.state === 'playing') {
-    updateDirector(runners, course.obstacles, now);
-    // Ease difficulty up after sustained clean play and soften it after repeated hits.
-    game.ai.rating += (director.skill - game.ai.rating) * Math.min(1, dt * 0.5);
+    game.runTime += dt;
+    if (game.daily) {
+      // Daily challenge: the same difficulty curve for everyone, set by distance alone.
+      game.ai.rating = dailyRating(game.d);
+      game.speed = dailySpeed(game.d);
+    } else {
+      updateDirector(runners, course.obstacles, now);
+      // Ease difficulty up after sustained clean play and soften it after repeated hits.
+      game.ai.rating += (director.skill - game.ai.rating) * Math.min(1, dt * 0.5);
+      const tier = game.ai.rating > 0.72 ? 2 : game.ai.rating > 0.42 ? 1 : 0;
+      const targetSpeed = [START_SPEED + 1.5, START_SPEED + 5, MAX_SPEED][tier];
+      game.speed = Math.min(targetSpeed, game.speed + (ACCEL + tier * 0.018) * dt);
+    }
     const tier = game.ai.rating > 0.72 ? 2 : game.ai.rating > 0.42 ? 1 : 0;
-    const targetSpeed = [START_SPEED + 1.5, START_SPEED + 5, MAX_SPEED][tier];
-    game.speed = Math.min(targetSpeed, game.speed + (ACCEL + tier * 0.018) * dt);
     game.ai.label = ['BEGINNER', 'INTERMEDIATE', 'EXPERT'][tier];
     game.ai.predictedLane = runners[0]?.wantLane ?? 1;
     const dz = game.speed * dt;
@@ -173,6 +232,8 @@ export function update(dt, now) {
     game.d += dz;
     game.dz = dz;
     if (runners[0].power.star > 0) game.bonus += dz;   // the star doubles distance points too (1 player)
+    game.bonus += dz * (comboMultiplier(runners[0]) - 1);   // the dodge combo multiplies distance points
+    for (const r of runners) if (!r.crashed && r.ground >= ROOF_Y - 0.1) r.roofDistance += dz;
     for (const r of runners) {                          // earn a hoverboard every few hundred metres
       if (r.crashed || game.d < r.nextBoardAt) continue;
       r.nextBoardAt += BOARD_STASH.every;
@@ -190,7 +251,7 @@ export function update(dt, now) {
       return o && !absorbHit(r, o);              // a hoverboard shield takes the hit instead
     });
     if (crashed.length) crash(crashed);
-    else runners.forEach(r => { collectCoins(r); collectPowers(r); });
+    else { runners.forEach(r => { collectCoins(r); collectPowers(r); }); trackDodges(); }
     cleanup();
     if (PLAYER_COUNT === 1) game.score = Math.floor(game.d + game.bonus) + runners[0].coins * 10;
   } else {

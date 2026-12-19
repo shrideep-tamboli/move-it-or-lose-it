@@ -2,12 +2,14 @@
 import { PLAYER_COUNT } from '../config.js';
 import { game } from '../game/state.js';
 import { runners } from '../game/runner.js';
-import { records } from '../game/game.js';
+import { records, comboMultiplier } from '../game/game.js';
+import { displayName } from '../progress.js';
 import { people, others, pick } from '../vision/tracking.js';
 import { POWERUPS, BOARD_STASH } from '../config.js';
 import { assets } from '../world/assets.js';
 import { $ } from '../utils.js';
 
+function setText2(el, value) { if (el.textContent !== String(value)) el.textContent = value; }
 function setText(id, value) {
   const el = $(id);
   if (el && el.textContent !== String(value)) el.textContent = value;
@@ -46,7 +48,14 @@ export function updateHud() {
   setText('best', Math.max(records.best, game.score));
   setText('distV', Math.floor(game.d));
   setText('ai-level', game.ai.label);
-  for (const r of runners) setText('coins' + r.i, r.coins);
+  for (const r of runners) {
+    setText('coins' + r.i, r.coins);
+    // Combo: the multiplier and the current dodge streak, e.g. "×2 · 7".
+    const m = comboMultiplier(r);
+    setText('combo' + r.i, `×${m} · ${r.combo}`);
+    $('combobox' + r.i)?.classList.toggle('hot', m > 1);
+  }
+  if (PLAYER_COUNT === 2) for (const r of runners) { const b = document.querySelector(`.phud.p${r.i + 1} .badge`); if (b) { setText2(b, displayName(r.i)); b.classList.toggle('named', displayName(r.i).length > 2); } }
 }
 
 // Light up L / MID / R, JUMP and DUCK so players can see what the camera thinks they're doing.

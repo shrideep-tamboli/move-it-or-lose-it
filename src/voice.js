@@ -60,7 +60,7 @@ document.addEventListener('click', e => {
   control.blur();
 });
 document.addEventListener('keydown', e => {
-  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input, textarea')) return;
   if (e.code === 'KeyB') toggleCast();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) silence(); });
