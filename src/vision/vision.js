@@ -1,12 +1,13 @@
 // The body-tracking pipeline, run once per frame:
 //   webcam frame → pose model → assign people to players → smooth → calibrate OR read gestures → draw overlay
-import { PLAYER_COUNT, WEBCAM_SIZE } from '../config.js';
+import { PLAYER_COUNT, WEBCAM_SIZE, NAMES } from '../config.js';
 import { game } from '../game/state.js';
 import { runners } from '../game/runner.js';
 import { resetRun, startRun, togglePause } from '../game/game.js';
 import { startWebcam } from './webcam.js';
 import { loadPoseModel, detectPoses, poseTiming } from './poseModel.js';
-import { people, camInfo, assignPeople, updatePeople } from './tracking.js';
+import { people, camInfo, assignPeople, updatePeople, detections, lockOnto, rememberLook } from './tracking.js';
+import { grabFrame } from './appearance.js';
 import { resetCalibration, calibrationStep, tryFinishCalibration } from './calibration.js';
 import { readGestures, handsRaised, pauseGesture } from './gestures.js';
 import { drawOverlay } from '../ui/overlay.js';
@@ -35,7 +36,7 @@ export async function startCamera() {
   }
   screens.loading('Loading pose model…', "First load downloads ~6 MB; after that it's cached.", 55);
   try {
-    await loadPoseModel(PLAYER_COUNT);
+    await loadPoseModel(PLAYER_COUNT + 2);   // extra people are detected so they can be ignored
   } catch (err) {
     screens.menu(`Could not load the pose model (${String(err.message || err)}). Check your internet connection, or play with the keyboard.`);
     return;
@@ -57,7 +58,8 @@ export function processVision(now) {
   updateReadout(now, !!found);
   if (!found) return;                       // no new video frame yet
 
-  updatePeople(assignPeople(found), now);
+  grabFrame(video);                         // small copy of the frame for the clothing-colour check
+  updatePeople(assignPeople(found, now), now);
 
   for (const p of people) {
     if (game.state === 'calibrating') calibrationStep(p);
@@ -72,6 +74,7 @@ export function processVision(now) {
   if (game.state === 'calibrating') {
     const info = tryFinishCalibration();
     if (info) {
+      people.forEach(rememberLook);          // lock in each player's clothing colours
       game.state = 'ready';
       resetRun();
       sfx.go();
@@ -107,6 +110,36 @@ function updateReadout(now, newFrame) {
   Object.assign(meter, { since: now, cam: 0, game: 0, pose: 0 });
 }
 
+// Click a person in the camera preview to lock on to them (then they recalibrate).
+// 1 player: always the player. 2 players: left half of the preview = P1, right half = P2.
+$('camwrap').title = 'Click a person to lock on to them';
+$('camwrap').addEventListener('click', (e) => {
+  if (!ready || game.mode !== 'camera') return;
+  const box = e.currentTarget.getBoundingClientRect();
+  const x = 1 - (e.clientX - box.left) / box.width;   // the preview is mirrored
+  const y = (e.clientY - box.top) / box.height;
+  const hit = personAt(x, y);
+  if (!hit) { toast('No one there · click on a person in the camera view'); return; }
+  const i = PLAYER_COUNT === 1 ? 0 : hit.raw.x < camInfo.aspect / 2 ? 0 : 1;
+  lockOnto(hit, i, performance.now());
+  beginCalibration();
+  toast(`${PLAYER_COUNT === 2 ? NAMES[i] + ' · ' : ''}Locked on · stand still for a moment`, 2500);
+});
+
+// The detected person under a point (normalised, un-mirrored image coordinates), or the nearest one.
+function personAt(x, y) {
+  let best = null, bestD = Infinity;
+  for (const d of detections) {
+    const pts = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26].map(k => d.lm[k]).filter(v => v && (v.visibility ?? 1) > 0.3);
+    const xs = pts.map(v => v.x), ys = pts.map(v => v.y);
+    const inside = x > Math.min(...xs) - 0.04 && x < Math.max(...xs) + 0.04 && y > Math.min(...ys) - 0.08 && y < Math.max(...ys) + 0.04;
+    const cx = (d.lm[11].x + d.lm[12].x) / 2, cy = (d.lm[11].y + d.lm[12].y) / 2;
+    const dist = Math.hypot(x - cx, y - cy) - (inside ? 1 : 0);
+    if (dist < bestD && (inside || dist < 0.12)) { best = d; bestD = dist; }
+  }
+  return best;
+}
+
 // Require a stable release before every hold, including after the countdown.
 let lastPauseState;
 function checkPauseGesture(now) {
@@ -120,10 +153,10 @@ function checkPauseGesture(now) {
     }
     p.pauseFrame = now;
     if (!canToggle || !p.present || !p.base || !p.lm) continue;
-    const crossed = pauseGesture(p.lm);
-    if (crossed !== true) {
+    const tpose = pauseGesture(p.lm);
+    if (tpose !== true) {
       p.pauseSince = 0;
-      if (crossed === false) {
+      if (tpose === false) {
         p.releaseSince ||= now;
         if (now - p.releaseSince >= 350) p.pauseArmed = true;
       } else p.releaseSince = 0;
@@ -131,13 +164,13 @@ function checkPauseGesture(now) {
     }
     p.releaseSince = 0;
     if (!p.pauseArmed) continue;
-    if (!p.pauseSince) p.pauseSince = now;
+    if (!p.pauseSince) { p.pauseSince = now; toast(game.state === 'playing' ? 'Hold the T to pause…' : 'Hold the T to resume…', 1000); }
     if (now - p.pauseSince >= 1000) {
       const wasPlaying = game.state === 'playing';
       togglePause();
       p.pauseArmed = false;
       p.pauseSince = 0;
-      toast(wasPlaying ? 'Paused · unfold your arms, then cross them again to resume' : 'Resuming…');
+      toast(wasPlaying ? 'Paused · lower your arms, then make the T again to resume' : 'Resuming…');
       return;
     }
   }

@@ -89,29 +89,29 @@ export function handsRaised(lm) {
   return lw.y < nose.y - 0.03 && rw.y < nose.y - 0.03 && lw.y > -0.05 && rw.y > -0.05;
 }
 
-// Use shoulder-relative coordinates so mirrored cameras work the same way.
-// null means uncertain and cannot count as an intentional release.
+// Pause gesture: a "T" — both arms stretched straight out to the sides at shoulder height.
+// (Crossed arms were unreliable: the wrists hide in front of the chest and the model loses them.)
+// Returns true for a T, false when both arms are clearly in (a release), null when unsure.
+// Measured in shoulder widths from each shoulder, so it works at any distance and mirrored or not.
 export function pauseGesture(lm) {
+  const a = camInfo.aspect;
   const ls = lm[LM.L_SHOULDER], rs = lm[LM.R_SHOULDER];
-  const le = lm[LM.L_ELBOW], re = lm[LM.R_ELBOW];
-  const lw = lm[LM.L_WRIST], rw = lm[LM.R_WRIST];
-  const visible = (v, min) => v && (v.visibility ?? 1) >= min &&
-    v.x >= 0 && v.x <= 1 && v.y >= 0 && v.y <= 1;
-  if (![ls,rs].every(v => visible(v,.65)) || ![lw,rw].every(v => visible(v,.48))) return null;
-  const span = ls.x - rs.x;
-  if (Math.abs(span) < .045) return null;
-  const x = v => (v.x - (ls.x + rs.x)/2) / span;
-  const y = v => (v.y - (ls.y + rs.y)/2) / (Math.abs(span) * camInfo.aspect);
-  if (x(lw) > .1 && x(rw) < -.1) return false;
-  if (![le,re].every(v => visible(v,.55))) return null;
-
-  // Both elbows stay on their own sides, below the hands. Each forearm
-  // reaches across the chest toward the opposite upper arm or shoulder.
-  function folded(elbow, wrist, side) {
-    const outer = side*x(elbow), reach = -side*x(wrist);
-    return outer > .12 && outer < 1.05 && y(elbow) > .18 && y(elbow) < 1.13 &&
-      reach > .16 && reach < .79 && outer + reach > .49 &&
-      y(wrist) > -.24 && y(wrist) < .69 && y(elbow) - y(wrist) > .07;
-  }
-  return folded(le,lw,1) && folded(re,rw,-1) && Math.abs(y(lw)-y(rw)) < .48 ? true : null;
+  const seen = (v, min = 0.4) => v && (v.visibility ?? 1) >= min;
+  if (!seen(ls, 0.5) || !seen(rs, 0.5)) return null;
+  const mid = (ls.x + rs.x) / 2;
+  const sw = Math.hypot((ls.x - rs.x) * a, ls.y - rs.y);
+  if (sw < 0.03) return null;
+  const arms = [[ls, lm[LM.L_ELBOW], lm[LM.L_WRIST]], [rs, lm[LM.R_ELBOW], lm[LM.R_WRIST]]].map(([sh, el, wr]) => {
+    const out = Math.sign(sh.x - mid);                        // which way is "outwards" for this arm
+    const reach = (v) => (v.x - sh.x) * out * a / sw;          // sideways distance from the shoulder
+    const lift = (v) => (sh.y - v.y) / sw;                     // height above the shoulder
+    if (!seen(el)) return { t: false, released: false };
+    const elbowOut = reach(el) > 0.45 && Math.abs(lift(el)) < 0.6;
+    // a wrist that left the picture is fine as long as the elbow is clearly out at shoulder height
+    const wristOut = !seen(wr) || (reach(wr) > 1.0 && Math.abs(lift(wr)) < 0.75);
+    return { t: elbowOut && wristOut, released: seen(wr) && reach(wr) < 0.7 };
+  });
+  if (arms.every(x => x.t)) return true;
+  if (arms.every(x => x.released)) return false;   // arms in (hanging, pumping or raised): a release
+  return null;
 }

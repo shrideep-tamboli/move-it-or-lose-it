@@ -1,6 +1,6 @@
 // Draws on top of the webcam preview: each player's skeleton, their lane zones and the jump/duck lines.
 import { PLAYER_COUNT, COLORS, NAMES, settings } from '../config.js';
-import { people, camInfo } from '../vision/tracking.js';
+import { people, camInfo, others } from '../vision/tracking.js';
 import { $ } from '../utils.js';
 
 // Pairs of landmark numbers to join with lines.
@@ -17,6 +17,17 @@ export function drawOverlay() {
   const X = (hx) => hx / camInfo.aspect * W;   // tracking units (image heights, mirrored) → pixels
   const Y = (y) => y * H;
   const solo = PLAYER_COUNT === 1;
+
+  // Other people in view are ignored: drawn faint grey so it's clear who the game is following.
+  const mx = (q) => (1 - q.x) * W, my = (q) => q.y * H;
+  g.strokeStyle = 'rgba(200,200,200,.35)'; g.lineWidth = 2 * dpr; g.lineCap = 'round';
+  g.font = `bold ${10 * dpr}px system-ui, sans-serif`; g.fillStyle = 'rgba(220,220,220,.7)'; g.textAlign = 'center';
+  for (const d of others) {
+    const lm = d.lm;
+    for (const [a, z] of BONES) { g.beginPath(); g.moveTo(mx(lm[a]), my(lm[a])); g.lineTo(mx(lm[z]), my(lm[z])); g.stroke(); }
+    g.fillText('IGNORED', mx(lm[0]), my(lm[0]) - 14 * dpr);
+  }
+  g.textAlign = 'start';
 
   for (const p of people) {
     const col = COLORS[p.i], b = p.base;

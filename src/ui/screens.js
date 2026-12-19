@@ -15,13 +15,13 @@ const MOVES = (side = 'Step sideways to switch lanes', up = 'Hop to jump hurdles
     <li><b>Hop</b>${up.replace(/^Hop\s*/i, '')}</li>
     <li><b>Squat</b>${down.replace(/^Squat\s*/i, '')}</li>
     <li><b>Hand up</b>to ride a hoverboard</li>
-    <li><b>Cross arms</b>for 1 s to pause</li>
+    <li><b>Arms out (T)</b>for 1 s to pause</li>
   </ul>`;
 const SOLO_GUIDE = `
   <details class="note"><summary>How to play and controls</summary>
     <p>Step left or right to change lanes. Use ← / → or A / D on the keyboard.</p>
     <p>Hop over hurdles with ↑, W or Space. Squat under low gates with ↓ or S.</p>
-    <p>Move around trains or follow a ramp onto the roof. Collect coins and glowing power-ups. Press P or Escape to pause. On camera, cross your arms over your chest for one second to pause.</p>
+    <p>Move around trains or follow a ramp onto the roof. Collect coins and glowing power-ups. Press P or Escape to pause. On camera, stretch both arms straight out to the sides (a T) for one second to pause, and again to resume.</p>
     <p>You carry hoverboards: one at the start and another every 500 m (up to three). Raise one hand above your head for half a second, or press E, to ride one. It takes one hit for you.</p>
   </details>`;
 const quality = () => `
@@ -101,6 +101,7 @@ export function calibration() {
     <h2>Calibrating both players</h2>
     <p>Stand <strong>side by side</strong> about 2.5 m back, with space between you to step sideways.
        Shoulders (ideally down to the knees) visible. <strong>Hold still.</strong></p>
+    <p class="note">The game locks on to the two people nearest the camera; anyone else is ignored. Wrong person? Click the right one in the camera preview (left half = P1, right half = P2).</p>
     <div class="pair">
       <div><div class="who p1">P1 · left</div><div class="st" id="cst0">Looking…</div><div class="bar p1"><i id="cbar0"></i></div></div>
       <div><div class="who p2">P2 · right</div><div class="st" id="cst1">Looking…</div><div class="bar p2"><i id="cbar1"></i></div></div>
@@ -110,6 +111,7 @@ export function calibration() {
     <h2>Calibrating</h2>
     <p>Stand <strong>about 2 metres back</strong>, in the <strong>middle</strong> of the camera view,
        with your head and shoulders (ideally down to your knees) visible. Leave room to step left and right.</p>
+    <p class="note">The game locks on to the person nearest the camera; anyone else is ignored. Wrong person? Click yourself in the camera preview.</p>
     <p id="cst0"><strong>Stand still…</strong></p>
     <div class="bar"><i id="cbar0"></i></div>
   `);
@@ -120,7 +122,8 @@ export function ready({ offCenter }) {
     <h2>${DUO ? 'Both players calibrated' : "You're calibrated"}</h2>
     ${offCenter ? `<p class="err">You're quite far to the ${offCenter} of the frame — side-steps may go out of view. Press <kbd>C</kbd> to recalibrate nearer the middle.</p>` : ''}
     ${MOVES('Step sideways: where you stand is your lane', 'Hop up', 'Squat down')}
-    <p>To pause, cross your arms with each hand near the opposite shoulder for one second.</p>
+    <p>The game is now locked on to ${DUO ? 'you two' : 'you'} (including your clothing colours): other people in view are ignored. To switch, click the right person in the camera preview.</p>
+    <p>To pause, stretch both arms straight out to the sides (a T) for one second.</p>
     <p>Try it now — ${DUO ? 'each runner copies its player' : 'the runner copies you'}.</p>
     <p><strong>${DUO ? 'Both players raise both hands' : 'Raise both hands'}</strong> above your head${DUO ? 's' : ''} to start</p>
     ${handBars()}
@@ -129,14 +132,14 @@ export function ready({ offCenter }) {
 }
 
 export function paused() {
-  showCard(`<h2>Paused</h2><p>In camera mode, unfold your arms, then cross them again for one second to resume.</p>${voiceControls()}<button class="btn primary" data-action="resume">Resume</button>`);
+  showCard(`<h2>Paused</h2><p>In camera mode, lower your arms, then hold the T (arms straight out to the sides) for one second to resume.</p>${voiceControls()}<button class="btn primary" data-action="resume">Resume</button>`);
 }
 
 export function lost(missing) {
   showCard(DUO
     ? `<h2>Where did ${missing.map(who).join(' and ')} go?</h2>
        <p>Both players need to be in view. Step back into the camera frame to keep racing.</p>`
-    : `<h2>Where did you go?</h2><p>Step back into the camera view to keep running.</p>`);
+    : `<h2>Where did you go?</h2><p>Step back into the camera view to keep running. Not being picked up? Click yourself in the camera preview.</p>`);
 }
 
 export function soloGameOver({ score, coins, best, isBest, camera, tip, summary }) {

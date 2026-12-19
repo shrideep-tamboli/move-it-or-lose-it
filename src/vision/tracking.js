@@ -2,6 +2,7 @@
 // and work out which detected person is which player.
 import { PLAYER_COUNT } from '../config.js';
 import { LM } from './poseModel.js';
+import { signature, similarity, blendSignature } from './appearance.js';
 
 export const camInfo = { aspect: 4 / 3 };   // webcam width / height, set when the camera starts
 
@@ -14,6 +15,8 @@ export const people = Array.from({ length: PLAYER_COUNT }, (_, i) => ({
   base: null,          // calibrated standing position (set by calibration.js)
   calib: [], stable: false, candidate: null,
   lane: 1, dx: 0, rise: 0,
+  raw: null, rawPrev: null,     // latest raw readings, used to tell people apart
+  sig: null,                    // clothing-colour signature of the locked person (appearance.js)
   prev: null, vx: 0, vRise: 0,   // last smoothed reading + body speed (shoulder-widths per second)
   jumpArmed: true, duck: false, ignoreDuckUntil: 0, ignoreJumpUntil: 0, jumpFlashUntil: 0,
   handsSince: 0,
@@ -34,56 +37,119 @@ export function shoulderSummary(lm) {
   };
 }
 
-// Match detections to players. 1 player: take the person found. In 2-player mode,
-// use position continuity so crossing players keep their original controls.
-export function assignPeople(landmarkLists) {
+// Match detections to players, ignoring everyone else in the picture.
+//
+// The camera may see several people (friends watching, someone walking past). Each player is locked
+// onto one person:
+//   • Before calibration, a player takes the person nearest the camera (biggest shoulders), preferring
+//     the middle of the picture (1 player) or their own side (2 players).
+//   • Once seen, a player only follows a detection that is close to where they just were AND about the
+//     same size, so a person behind them or walking past is never picked up.
+//   • After losing sight of their person for a moment, they only accept someone of the same size near
+//     the spot where they calibrated.
+//   • Once locked (by calibrating, or by clicking them in the camera preview) the player's clothing
+//     colours are remembered (appearance.js), and a detection that looks different is never taken,
+//     even if it is in exactly the right place — e.g. someone walking past right behind the player.
+// Distances are in shoulder widths, so the rules work at any distance from the camera.
+const FOLLOW = 1.0;        // max one-frame move while being tracked
+const RETURN = 1.6;        // max distance from the calibrated spot when coming back (covers all three lanes)
+const SIZE = [0.78, 1.3];  // allowed shoulder-width ratio to the locked person
+const GAP = 500;           // ms without a match before "coming back" rules apply
+const MIN_LOOK = 0.5;      // minimum clothing-colour similarity to the locked person
+export const others = [];      // detections not assigned to any player (drawn faintly in the preview)
+export const detections = [];  // every detection in the latest frame (for click-to-lock)
+
+function matchCost(p, d, now) {
+  const recent = p.raw && p.present && now - p.lastSeen < GAP;
+  // While tracking: where this person should be now (last reading + last frame's motion), not the
+  // smoothed point, which lags behind and could sit on top of someone they are walking past.
+  const ref = recent ? predict(p) : p.base || (p.raw && now - p.lastSeen < GAP ? p.raw : null);
+  if (!ref) return null;                                   // no identity yet: free to pick anyone
+  const scale = Math.max(0.05, ref.w);
+  const size = d.raw.w / scale;
+  if (size < SIZE[0] || size > SIZE[1]) return Infinity;
+  const dx = (d.raw.x - ref.x) / scale, dy = (d.raw.y - ref.y) / scale, ds = (size - 1) * 3;
+  const limit = recent ? FOLLOW : RETURN;
+  const c = dx * dx + dy * dy;
+  if (c > limit * limit) return Infinity;
+  const look = lookOf(p, d);
+  if (look < MIN_LOOK) return Infinity;
+  return c + ds * ds + (1 - look) * 3;
+}
+// How much a detection looks like the player's locked appearance (1 if there is nothing to compare).
+function lookOf(p, d) {
+  if (!p.sig) return 1;
+  if (d.sig === undefined) d.sig = signature(d.lm);
+  return (d.look ||= {})[p.i] ??= similarity(p.sig, d.sig);
+}
+
+// Lock player i on to a detection (from a click in the camera preview). They then recalibrate.
+export function lockOnto(d, i, now = performance.now()) {
+  const p = people[i];
+  for (const q of people) if (q !== p && q.raw && d.raw && Math.abs(q.raw.x - d.raw.x) < 0.3 * d.raw.w) { q.raw = q.rawPrev = q.sig = null; q.present = false; }
+  p.sig = d.sig ?? signature(d.lm);
+  p.raw = { ...d.raw }; p.rawPrev = null; p.s = { ...d.raw };
+  p.present = true; p.lastSeen = now; p.base = null;
+}
+
+// Remember what the player looks like (called when calibration locks them in).
+export function rememberLook(p) {
+  if (!p.lm) return;
+  const sig = signature(p.lm);
+  if (sig) p.sig = sig;
+}
+const predict = (p) => p.rawPrev
+  ? { x: 2 * p.raw.x - p.rawPrev.x, y: 2 * p.raw.y - p.rawPrev.y, w: p.raw.w }
+  : p.raw;
+
+export function assignPeople(landmarkLists, now = performance.now()) {
   const dets = landmarkLists.map(lm => ({ lm, raw: shoulderSummary(lm) }));
   const out = people.map(() => null);
-  if (PLAYER_COUNT === 1) { out[0] = dets[0] || null; return out; }
+  const costs = people.map(p => dets.map(d => matchCost(p, d, now)));
+  const known = people.filter(p => costs[p.i].some(c => c !== null)).map(p => p.i);
 
-  // Continuity assignment prevents the P1/P2 controls changing when players cross.
-  // Distances are measured in shoulder widths so the jump guard scales with camera distance.
-  const ref = (i) => people[i].s || people[i].base;
-  const cost = (d, target) => {
-    const scale = Math.max(0.08, target.w || d.raw.w || 0.08);
-    const dx = (d.raw.x - target.x) / scale, dy = (d.raw.y - target.y) / scale;
-    return dx * dx + dy * dy;
+  // Players with an identity: the assignment with the smallest total movement (brute force, tiny sizes).
+  const MISS = RETURN * RETURN + 1;
+  let best = { cost: Infinity, pick: [] };
+  const search = (k, used, pick, total) => {
+    if (total >= best.cost) return;
+    if (k === known.length) { best = { cost: total, pick: pick.slice() }; return; }
+    const i = known[k];
+    search(k + 1, used, [...pick, -1], total + MISS);
+    dets.forEach((d, j) => {
+      const c = costs[i][j];
+      if (used.has(j) || !(c < Infinity)) return;
+      used.add(j); search(k + 1, used, [...pick, j], total + c); used.delete(j);
+    });
   };
-  const MAX_IDENTITY_JUMP = 1.8; // shoulder widths; larger one-frame jumps are treated as tracking noise
-  const acceptable = (d, i) => !ref(i) || cost(d, ref(i)) <= MAX_IDENTITY_JUMP ** 2;
+  search(0, new Set(), [], 0);
+  best.pick.forEach((j, k) => { if (j >= 0) out[known[k]] = dets[j]; });
 
-  if (dets.length >= 2) {
-    // If both identities are known, choose the pairing with the smallest total motion.
-    // On first calibration, seed identities by screen position as before.
-    if (ref(0) && ref(1)) {
-      const direct = cost(dets[0], ref(0)) + cost(dets[1], ref(1));
-      const crossed = cost(dets[1], ref(0)) + cost(dets[0], ref(1));
-      const pair = crossed < direct ? [dets[1], dets[0]] : [dets[0], dets[1]];
-      for (let i = 0; i < 2; i++) if (acceptable(pair[i], i)) out[i] = pair[i];
-    } else if (ref(0) || ref(1)) {
-      const known = ref(0) ? 0 : 1, unknown = 1 - known;
-      const near = cost(dets[0], ref(known)) <= cost(dets[1], ref(known)) ? dets[0] : dets[1];
-      const far = near === dets[0] ? dets[1] : dets[0];
-      if (acceptable(near, known)) out[known] = near;
-      out[unknown] = far;
+  // Players without an identity yet take the nearest remaining people.
+  const free = people.filter(p => !known.includes(p.i)).map(p => p.i);
+  const left = dets.filter(d => !out.includes(d) && free.every(i => lookOf(people[i], d) >= MIN_LOOK)).sort((a, b) => b.raw.w - a.raw.w);
+  if (free.length && left.length) {
+    const centre = camInfo.aspect / 2;
+    if (PLAYER_COUNT === 1) {
+      // nearest the camera, with a nudge towards the middle of the picture
+      const score = (d) => d.raw.w - 0.25 * Math.abs(d.raw.x - centre) * d.raw.w;
+      out[0] = left.slice().sort((a, b) => score(b) - score(a))[0];
     } else {
-      dets.sort((a, b) => a.raw.x - b.raw.x);
-      // two detections that are basically the same spot = the same person detected twice
-      if (dets[1].raw.x - dets[0].raw.x > 0.6 * Math.max(dets[0].raw.w, dets[1].raw.w)) {
-        out[0] = dets[0]; out[1] = dets[1];
-      } else {
-        out[dets[0].raw.x < camInfo.aspect / 2 ? 0 : 1] = dets[0];
+      // the closest one or two people; a duplicate detection of the same person is skipped
+      const pool = [];
+      for (const d of left) if (pool.length < free.length && !pool.some(q => Math.abs(q.raw.x - d.raw.x) < 0.6 * Math.max(q.raw.w, d.raw.w))) pool.push(d);
+      pool.sort((a, b) => a.raw.x - b.raw.x);
+      if (free.length === 2 && pool.length === 2) { out[0] = pool[0]; out[1] = pool[1]; }
+      else for (const d of pool) {
+        const i = free.length === 1 ? free[0] : d.raw.x < centre ? 0 : 1;
+        if (!out[i]) out[i] = d;
       }
     }
-  } else if (dets.length === 1) {
-    const d = dets[0], r0 = ref(0), r1 = ref(1);
-    let idx;
-    if (r0 && r1) idx = cost(d, r0) <= cost(d, r1) ? 0 : 1;
-    else if (r0) idx = 0;
-    else if (r1) idx = 1;
-    else idx = d.raw.x < camInfo.aspect / 2 ? 0 : 1;
-    if (acceptable(d, idx)) out[idx] = d;
   }
+  others.length = 0;
+  for (const d of dets) if (!out.includes(d)) others.push(d);
+  detections.length = 0;
+  detections.push(...dets);
   return out;
 }
 
@@ -92,11 +158,15 @@ export function assignPeople(landmarkLists) {
 export function updatePeople(assigned, now) {
   for (const p of people) {
     const d = assigned[p.i];
-    if (!d) { p.present = false; p.lm = null; p.prev = null; continue; }
-    if (!p.present) p.seenSince = now;
+    if (!d) { p.present = false; p.lm = null; p.prev = null; p.rawPrev = null; continue; }
+    const was = p.present;
+    if (!was) p.seenSince = now;
     p.present = true;
     p.lastSeen = now;
     p.lm = d.lm;
+    p.rawPrev = was && p.raw ? p.raw : null;   // last two raw readings, for matching (see predict)
+    p.raw = { ...d.raw };
+    if (p.sig && d.sig && d.look?.[p.i] > 0.72) blendSignature(p.sig, d.sig);   // follow slow lighting changes
     if (!p.s) p.s = { ...d.raw };
     else {
       p.s.x += (d.raw.x - p.s.x) * 0.55;
