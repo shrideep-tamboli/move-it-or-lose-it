@@ -4,8 +4,10 @@ const API = 'api/leaderboard';
 export const leaderboard = { status: 'unknown' };   // 'online' | 'offline' | 'unknown'
 
 export const todayUTC = () => new Date().toISOString().slice(0, 10);
-export const boardId = ({ daily, camera, date = todayUTC() }) => `${daily ? 'daily-' + date : 'endless'}-${camera ? 'camera' : 'keyboard'}`;
+export const boardId = ({ duo, daily, camera, date = todayUTC() }) => `${duo ? 'duo' : daily ? 'daily-' + date : 'endless'}-${camera ? 'camera' : 'keyboard'}`;
 export const boardLabel = (id) => {
+  const d = /^duo-(camera|keyboard)$/.exec(id);
+  if (d) return `2 players · ${d[1] === 'camera' ? 'Body (camera)' : 'Keyboard'}`;
   const m = /^(endless|daily-(.+))-(camera|keyboard)$/.exec(id) || [];
   return `${m[2] ? 'Daily ' + m[2] : 'Endless'} · ${m[3] === 'camera' ? 'Body (camera)' : 'Keyboard'}`;
 };

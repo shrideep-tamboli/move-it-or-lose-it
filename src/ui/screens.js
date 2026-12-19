@@ -86,6 +86,7 @@ export function menu(error = lastError) {
     <p>Stand side by side about 2.5 m from the camera with an arm's length between you.
        <strong style="color:var(--p1)">Left is P1</strong>, <strong style="color:var(--p2)">right is P2</strong>.</p>
     ${nameFields()}
+    <div class="quality"><span>Rated races</span><button class="seg" data-action="leaderboard">🏆 Leaderboard</button></div>
     <div class="actions">
       <button class="btn primary" data-action="camera">Race with camera</button>
       <button class="btn" data-action="keyboard">Race with keyboard</button>
@@ -208,7 +209,7 @@ export function soloGameOver({ score, coins, best, isBest, camera, tip, summary,
   `);
 }
 
-export function duoGameOver({ losers, coins, wins, distance, camera, runs }) {
+export function duoGameOver({ losers, coins, wins, distance, camera, runs, board }) {
   const headline = losers.length === 2 ? "Dead heat" : `${who(losers[0] === 0 ? 1 : 0)} moved it`;
   const stat = (i) => `
     <div>
@@ -223,6 +224,8 @@ export function duoGameOver({ losers, coins, wins, distance, camera, runs }) {
     <h2 class="big-h">${headline}</h2>
     <p>Distance: <strong>${distance} m</strong></p>
     <div class="stats versus">${stat(0)}${stat(1)}</div>
+    <div class="lb" id="lbbox"><h3>${esc(boardLabel(board || 'duo-keyboard'))}</h3>
+      <p class="note">${distance < 50 ? 'Races shorter than 50 m are not rated.' : 'Updating ratings…'}</p></div>
     ${camera ? `<p><strong>Both players raise both hands</strong> to race again</p>${handBars()}` : ''}
     <p class="note">or press <kbd>Space</kbd></p>
     <button class="btn primary" data-action="run">Race again</button>
@@ -233,11 +236,22 @@ export function duoGameOver({ losers, coins, wins, distance, camera, runs }) {
 }
 
 // ---- leaderboards ----
+const isMe = (e, me) => [].concat(me || []).some(n => n && e.name.toLowerCase() === n.toLowerCase());
 const rows = (top, me) => top.length
-  ? `<ol class="lbrows">${top.map((e, i) => `<li class="${me && e.name.toLowerCase() === me.toLowerCase() ? 'me' : ''}">
+  ? `<ol class="lbrows">${top.map((e, i) => `<li class="${isMe(e, me) ? 'me' : ''}">
       <span class="rk">${i + 1}</span><span class="nm">${esc(e.name)}</span><span class="sc">${e.score}</span>
-      <span class="dt">${e.distance != null ? e.distance + ' m' : ''}</span></li>`).join('')}</ol>`
+      <span class="dt">${e.races != null ? `${e.wins}–${e.losses}${e.draws ? '–' + e.draws : ''}` : e.distance != null ? e.distance + ' m' : ''}</span></li>`).join('')}</ol>`
   : '<p class="note">No scores yet. Be the first!</p>';
+
+// 2-player results: each player's new rating, change and rank.
+export function showDuoBoardResult(res) {
+  const box = document.getElementById('lbbox');
+  if (!box) return;
+  const head = box.querySelector('h3').outerHTML;
+  if (res.error) { box.innerHTML = head + offlineNote(res); return; }
+  const line = (p, i) => `<span style="color:${COLORS[i]}"><b>${esc(p.name)}</b></span> ${p.rating} <span class="${p.delta >= 0 ? 'up' : 'down'}">(${p.delta >= 0 ? '+' : ''}${p.delta})</span>${p.rank ? ` · #${p.rank}` : ''}`;
+  box.innerHTML = head + `<p class="note">Rating: ${res.players.map(line).join(' &nbsp; ')}</p>` + rows(res.top, res.players.map(p => p.name));
+}
 const offlineNote = (res) => `<p class="note">${esc(res.error || 'Leaderboard offline')}${leaderboard.status === 'offline' ? ' · scores are only saved online on the live site once the leaderboard database is connected.' : ''}</p>`;
 
 // Fill in the results card once the score has been posted.
@@ -251,15 +265,16 @@ export function showBoardResult(res, name, extraBadges = []) {
 }
 
 // The leaderboard screen from the menu: Endless / Daily × Camera / Keyboard.
-let lbView = { daily: false, camera: true };
+let lbView = { duo: DUO, daily: false, camera: true };
 export const lbState = () => lbView;
 export function leaderboardScreen(view = lbView) {
   lbView = view;
-  const id = boardId({ daily: view.daily, camera: view.camera });
+  const id = boardId({ duo: view.duo, daily: view.daily, camera: view.camera });
   const tab = (label, on, action, data) => `<button class="seg${on ? ' on' : ''}" data-action="${action}" ${data}>${label}</button>`;
   showCard(`
     <h2>Leaderboard</h2>
-    <div class="quality">${tab('Endless', !view.daily, 'lbtab', 'data-daily="0"')}${tab(`Daily (${todayUTC()})`, view.daily, 'lbtab', 'data-daily="1"')}</div>
+    <div class="quality">${tab('1 player', !view.duo, 'lbtab', 'data-duo="0"')}${tab('2 players (rating)', view.duo, 'lbtab', 'data-duo="1"')}</div>
+    ${view.duo ? '<p class="note">Everyone starts at 1000. Beating a higher-rated player earns more points.</p>' : `<div class="quality">${tab('Endless', !view.daily, 'lbtab', 'data-daily="0"')}${tab(`Daily (${todayUTC()})`, view.daily, 'lbtab', 'data-daily="1"')}</div>`}
     <div class="quality">${tab('🕺 Body (camera)', view.camera, 'lbtab', 'data-camera="1"')}${tab('⌨️ Keyboard', !view.camera, 'lbtab', 'data-camera="0"')}</div>
     <div class="lb" id="lbbox"><h3>${esc(boardLabel(id))}</h3><p class="note">Loading…</p></div>
     <button class="btn" data-action="menu">Back</button>
@@ -270,5 +285,5 @@ export function fillLeaderboard(id, res) {
   const box = document.getElementById('lbbox');
   if (!box || !box.querySelector('h3')?.textContent.includes(boardLabel(id))) return;
   const head = box.querySelector('h3').outerHTML;
-  box.innerHTML = head + (res.error ? offlineNote(res) : rows(res.top, checkName(names[0]).name) + `<p class="note">${res.total} player${res.total === 1 ? '' : 's'}</p>`);
+  box.innerHTML = head + (res.error ? offlineNote(res) : rows(res.top, names.map(n => checkName(n).name)) + `<p class="note">${res.total} player${res.total === 1 ? '' : 's'}</p>`);
 }

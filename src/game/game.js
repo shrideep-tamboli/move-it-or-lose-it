@@ -140,6 +140,20 @@ function gameOver() {
   runs.forEach((run, i) => { const named = checkName(run.name).name; run.badges = named ? awardBadges(named, run) : []; });
   game.duoRuns = runs;
   const winner = game.losers.length === 2 ? -1 : (game.losers[0] === 0 ? 1 : 0);
+  // Rated race for the 2-player leaderboard (Elo): needs two different, valid names.
+  const duoNames = runs.map(r => checkName(r.name).name);
+  game.duoBoard = boardId({ duo: true, camera });
+  game.duoResult = null;
+  if (duoNames.every(Boolean) && duoNames[0].toLowerCase() !== duoNames[1].toLowerCase()) {
+    submitScore({ board: game.duoBoard, players: duoNames, winner, distance: Math.floor(game.d), seconds: Math.max(1, Math.round(game.runTime)) })
+      .then(res => {
+        game.duoResult = res;
+        res.players?.forEach((p, i) => { const extra = awardBadges(duoNames[i], { ...runs[i], rank: p.rank }); runs[i].badges.push(...extra); });
+        if (game.state === 'over') screens.showDuoBoardResult(res);
+      });
+  } else {
+    game.duoResult = { error: 'Give both players different names on the menu to rate your races' };
+  }
   if (winner >= 0) { records.wins[winner ? 'p2' : 'p1']++; store.set('bodyrush.duoWins', records.wins); }
   showDuoResult();
 }
@@ -152,7 +166,9 @@ export function showDuoResult() {
     distance: Math.floor(game.d),
     camera: game.mode === 'camera',
     runs: game.duoRuns,
+    board: game.duoBoard,
   });
+  if (game.duoResult) screens.showDuoBoardResult(game.duoResult);
 }
 
 export function resetWins() {

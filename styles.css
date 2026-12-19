@@ -289,3 +289,4 @@ body.cam-setup #pickhint { display: block; }
 .stats .runsum.small { font: 600 13px/1.4 Archivo, sans-serif; letter-spacing: 0; }
 .stats .runsum.small b { font-weight: 800; }
 .stats .newbadges .badge-item { font: 600 12px Archivo, sans-serif; }
+.lb .up { color: #38d97a; } .lb .down { color: #ff7b7b; }

@@ -39,6 +39,11 @@ function namesReady() {
     }
     setName(i, res.name);
   }
+  if (PLAYER_COUNT === 2 && names[0].toLowerCase() === names[1].toLowerCase()) {
+    toast('The two players need different names', 2600);
+    document.getElementById('name1')?.focus();
+    return false;
+  }
   return true;
 }
 function openLeaderboard(view) {
@@ -56,9 +61,10 @@ const BUTTONS = {
   camera: () => { if (namesReady()) startCamera(); },
   keyboard: () => { if (!namesReady()) return; game.mode = 'keyboard'; startRun(); toast(KEY_HELP, 4500); },
   runmode: (btn) => { setRunMode(btn.dataset.m); resetRun(); screens.menu(); },
-  leaderboard: () => openLeaderboard({ daily: game.runMode === 'daily', camera: true }),
+  leaderboard: () => openLeaderboard({ duo: PLAYER_COUNT === 2, daily: game.runMode === 'daily', camera: true }),
   lbtab: (btn) => {
     const view = { ...screens.lbState() };
+    if (btn.dataset.duo != null) view.duo = btn.dataset.duo === '1';
     if (btn.dataset.daily != null) view.daily = btn.dataset.daily === '1';
     if (btn.dataset.camera != null) view.camera = btn.dataset.camera === '1';
     openLeaderboard(view);

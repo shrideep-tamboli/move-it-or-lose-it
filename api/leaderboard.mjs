@@ -5,10 +5,14 @@
 //   UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN   (or KV_REST_API_URL + KV_REST_API_TOKEN)
 // Without them every request answers 503 and the game shows "leaderboard offline".
 //
-// Boards: "endless-camera", "endless-keyboard", "daily-YYYY-MM-DD-camera", "daily-YYYY-MM-DD-keyboard".
-// Each board keeps one entry per player name (case-insensitive): their best score.
+// Solo boards: "endless-camera", "endless-keyboard", "daily-YYYY-MM-DD-camera", "daily-YYYY-MM-DD-keyboard".
+// Each keeps one entry per player name (case-insensitive): their best score.
 //   lb:<board>   sorted set   name key → best score
 //   lbm:<board>  hash         name key → JSON { name, score, distance, coins, combo, at }
+// 2-player boards: "duo-camera", "duo-keyboard". Each player has an Elo rating (starts at 1000) that
+// moves after every race: beating a stronger player earns more than beating a weaker one.
+//   lb:<board>   sorted set   name key → rating
+//   lbm:<board>  hash         name key → JSON { name, rating, wins, losses, draws, races, at }
 
 const URL_ = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
 const TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
@@ -17,6 +21,10 @@ const DAILY_DAYS = 10;           // daily boards are deleted after this many day
 const POSTS_PER_MINUTE = 20;     // per IP address
 
 const BOARD = /^(endless|daily-(\d{4}-\d{2}-\d{2}))-(camera|keyboard)$/;
+const DUO_BOARD = /^duo-(camera|keyboard)$/;
+const START_RATING = 1000;
+const MIN_RACE = 50;            // metres: shorter races don't change ratings
+const PAIR_RACES_PER_DAY = 10;  // rated races per pair of names per day
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._'-]{0,13}$/u;
 // Names containing these (after undoing common letter swaps) are refused.
 const BLOCKED = ['fuck', 'fuk', 'shit', 'bitch', 'cunt', 'dick', 'cock', 'pussy', 'asshole', 'bastard', 'slut', 'whore',
@@ -53,7 +61,8 @@ async function top(board) {
     total,
     top: keys.map((key, i) => {
       const m = safeParse(metas[i]) || {};
-      return { name: m.name || key, score: Number(flat[i * 2 + 1]), distance: m.distance ?? null, coins: m.coins ?? null, combo: m.combo ?? null };
+      return { name: m.name || key, score: Number(flat[i * 2 + 1]), distance: m.distance ?? null, coins: m.coins ?? null, combo: m.combo ?? null,
+        ...(m.races != null ? { wins: m.wins, losses: m.losses, draws: m.draws, races: m.races } : {}) };
     }),
   };
 }
@@ -65,7 +74,7 @@ const int = (v) => (Number.isFinite(Number(v)) ? Math.floor(Number(v)) : NaN);
 export async function GET(request) {
   if (!URL_ || !TOKEN) return json({ error: 'Leaderboard is not set up yet' }, 503);
   const board = new URL(request.url).searchParams.get('board') || 'endless-camera';
-  if (!BOARD.test(board)) return json({ error: 'Unknown board' }, 400);
+  if (!BOARD.test(board) && !DUO_BOARD.test(board)) return json({ error: 'Unknown board' }, 400);
   try { return json({ board, ...(await top(board)) }); }
   catch { return json({ error: 'Leaderboard unavailable' }, 502); }
 }
@@ -76,6 +85,7 @@ export async function POST(request) {
   try { body = await request.json(); } catch { return json({ error: 'Bad request' }, 400); }
 
   const board = String(body.board || '');
+  if (DUO_BOARD.test(board)) return postDuo(request, body, board);
   const m = BOARD.exec(board);
   if (!m) return json({ error: 'Unknown board' }, 400);
   if (m[2] && Math.abs(dayOffset(m[2])) > 1) return json({ error: 'That daily challenge is closed' }, 400);
@@ -91,15 +101,10 @@ export async function POST(request) {
     score <= distance * 10 + coins * 10 + 1000;
   if (!sane) return json({ error: 'Score rejected' }, 400);
 
-  const ip = (request.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
-  const minute = Math.floor(Date.now() / 60000);
   const key = name.toLowerCase();
   try {
-    const [count, prev] = await redis([
-      ['INCR', `rl:${ip}:${minute}`], ['EXPIRE', `rl:${ip}:${minute}`, '120'],
-      ['ZSCORE', `lb:${board}`, key],
-    ]).then(r => [r[0], r[2]]);
-    if (count > POSTS_PER_MINUTE) return json({ error: 'Too many scores, slow down' }, 429);
+    if (await limited(request)) return json({ error: 'Too many scores, slow down' }, 429);
+    const [prev] = await redis([['ZSCORE', `lb:${board}`, key]]);
 
     const improved = prev == null || score > Number(prev);
     const writes = [];
@@ -112,6 +117,60 @@ export async function POST(request) {
     const res = await redis(writes);
     const rank = res[res.length - 1];
     return json({ board, name, improved, best: improved ? score : Number(prev), rank: rank == null ? null : rank + 1, ...(await top(board)) });
+  } catch {
+    return json({ error: 'Leaderboard unavailable' }, 502);
+  }
+}
+
+// Per-IP rate limit shared by solo and 2-player posts.
+async function limited(request) {
+  const ip = (request.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
+  const minute = Math.floor(Date.now() / 60000);
+  const [count] = await redis([['INCR', `rl:${ip}:${minute}`], ['EXPIRE', `rl:${ip}:${minute}`, '120']]);
+  return count > POSTS_PER_MINUTE;
+}
+
+// ---- 2-player races: Elo ratings ----
+// body: { board, players: [name1, name2], winner: 0 | 1 | -1 (draw), distance, seconds }
+async function postDuo(request, body, board) {
+  const names = (Array.isArray(body.players) ? body.players : []).map(cleanName);
+  if (names.length !== 2 || names.some(n => !n)) return json({ error: 'Please choose different names' }, 400);
+  const keys = names.map(n => n.toLowerCase());
+  if (keys[0] === keys[1]) return json({ error: 'The two players need different names' }, 400);
+  const winner = int(body.winner), distance = int(body.distance), seconds = int(body.seconds);
+  if (![-1, 0, 1].includes(winner) || !Number.isFinite(distance) || !Number.isFinite(seconds) ||
+      seconds < 1 || distance < 0 || distance > 200000 || distance > seconds * 27 + 60) return json({ error: 'Race rejected' }, 400);
+  if (distance < MIN_RACE) return json({ error: `Races shorter than ${MIN_RACE} m don't count` }, 400);
+
+  try {
+    if (await limited(request)) return json({ error: 'Too many races, slow down' }, 429);
+    const day = new Date().toISOString().slice(0, 10);
+    const pairKey = `pair:${board}:${[...keys].sort().join('|')}:${day}`;
+    const [pairCount, , metas] = await redis([['INCR', pairKey], ['EXPIRE', pairKey, '172800'], ['HMGET', `lbm:${board}`, ...keys]]);
+    if (pairCount > PAIR_RACES_PER_DAY) return json({ error: `You two have played ${PAIR_RACES_PER_DAY} rated races today; play on, but ratings resume tomorrow` }, 429);
+
+    const old = keys.map((k, i) => ({ name: names[i], rating: START_RATING, wins: 0, losses: 0, draws: 0, races: 0, ...(safeParse(metas[i]) || {}) }));
+    const expect0 = 1 / (1 + 10 ** ((old[1].rating - old[0].rating) / 400));
+    const score0 = winner === -1 ? 0.5 : winner === 0 ? 1 : 0;
+    const results = old.map((p, i) => {
+      const k = p.races < 10 ? 40 : 24;                          // new players settle faster
+      const expected = i === 0 ? expect0 : 1 - expect0, scored = i === 0 ? score0 : 1 - score0;
+      const delta = Math.round(k * (scored - expected));
+      return {
+        name: names[i], rating: p.rating + delta, delta,
+        wins: p.wins + (scored === 1 ? 1 : 0), losses: p.losses + (scored === 0 ? 1 : 0), draws: p.draws + (scored === 0.5 ? 1 : 0),
+        races: p.races + 1, at: Date.now(),
+      };
+    });
+    const writes = [];
+    results.forEach((r, i) => {
+      writes.push(['ZADD', `lb:${board}`, String(r.rating), keys[i]]);
+      writes.push(['HSET', `lbm:${board}`, keys[i], JSON.stringify({ name: r.name, rating: r.rating, wins: r.wins, losses: r.losses, draws: r.draws, races: r.races, at: r.at })]);
+    });
+    writes.push(['ZREVRANK', `lb:${board}`, keys[0]], ['ZREVRANK', `lb:${board}`, keys[1]]);
+    const res = await redis(writes);
+    const ranks = res.slice(-2).map(r => (r == null ? null : r + 1));
+    return json({ board, players: results.map((r, i) => ({ ...r, rank: ranks[i] })), ...(await top(board)) });
   } catch {
     return json({ error: 'Leaderboard unavailable' }, 502);
   }
