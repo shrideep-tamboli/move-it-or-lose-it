@@ -248,3 +248,8 @@ body:not(.duo) .actions {
 }
 body:not(.duo) .actions .btn { text-align:center; padding:14px 5px; font-size:clamp(14px,1.2vw,17px); }
 body:not(.duo) .actions a { grid-column:1/-1; }
+/* T-gesture hold indicator (pause / resume) */
+#holdbar { position: fixed; left: 50%; top: 34%; transform: translateX(-50%); z-index: 12; width: min(360px, 80vw); padding: 12px 16px; border-radius: var(--r); background: #101722ee; color: #fff; font-weight: 800; text-align: center; pointer-events: none; opacity: 0; transition: opacity .15s; }
+#holdbar.on { opacity: 1; }
+#holdbar div { height: 8px; margin-top: 8px; border-radius: 4px; background: #ffffff26; overflow: hidden; }
+#holdbar i { display: block; height: 100%; width: 0; background: var(--accent, #ffc531); }

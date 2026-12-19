@@ -140,40 +140,63 @@ function personAt(x, y) {
   return best;
 }
 
-// Require a stable release before every hold, including after the countdown.
+// Pause / resume with the T gesture. After every change the arms must drop out of the T for a moment
+// (so one long T doesn't pause and then immediately resume), then the T is held for HOLD ms.
+// Brief tracking dropouts during the hold are forgiven. A bar on screen fills while you hold.
+const HOLD = 800, GRACE = 300, RELEASE = 300;
+const holdBar = document.createElement('div');
+holdBar.id = 'holdbar';
+holdBar.innerHTML = '<span></span><div><i></i></div>';
+document.body.append(holdBar);
 let lastPauseState;
-function checkPauseGesture(now) {
+export function checkPauseGesture(now) {
   const canToggle = game.mode === 'camera' && (game.state === 'playing' || game.state === 'paused');
   const changed = lastPauseState !== game.state;
   lastPauseState = game.state;
+  let progress = 0;
   for (const p of people) {
-    if (changed || !canToggle || !p.present || now - p.pauseFrame > 350) {
+    if (changed || !canToggle) {
       p.pauseArmed = false;
-      p.pauseSince = p.releaseSince = 0;
+      p.pauseSince = p.releaseSince = p.tSeenAt = 0;
     }
-    p.pauseFrame = now;
-    if (!canToggle || !p.present || !p.base || !p.lm) continue;
-    const tpose = pauseGesture(p.lm);
-    if (tpose !== true) {
-      p.pauseSince = 0;
-      if (tpose === false) {
-        p.releaseSince ||= now;
-        if (now - p.releaseSince >= 350) p.pauseArmed = true;
-      } else p.releaseSince = 0;
+    if (!canToggle || !p.base) continue;
+    const t = p.present && p.lm ? pauseGesture(p.lm) : null;
+    if (t === null) {                                      // person or shoulders not seen this frame
+      if (p.pauseSince && now - p.tSeenAt < GRACE) progress = Math.max(progress, (now - p.pauseSince) / HOLD);
+      else p.pauseSince = 0;
       continue;
     }
-    p.releaseSince = 0;
-    if (!p.pauseArmed) continue;
-    if (!p.pauseSince) { p.pauseSince = now; toast(game.state === 'playing' ? 'Hold the T to pause…' : 'Hold the T to resume…', 1000); }
-    if (now - p.pauseSince >= 1000) {
-      const wasPlaying = game.state === 'playing';
-      togglePause();
-      p.pauseArmed = false;
+    if (t) {
+      p.tSeenAt = now;
+      p.releaseSince = 0;
+      if (!p.pauseArmed) continue;
+      p.pauseSince ||= now;
+      progress = Math.max(progress, (now - p.pauseSince) / HOLD);
+      if (now - p.pauseSince >= HOLD) {
+        const wasPlaying = game.state === 'playing';
+        togglePause();
+        people.forEach(q => { q.pauseArmed = false; q.pauseSince = 0; });
+        showHold(0);
+        toast(wasPlaying ? 'Paused · lower your arms, then make the T again to resume' : 'Resuming…');
+        return;
+      }
+    } else {
+      if (p.pauseSince && now - p.tSeenAt < GRACE) {        // a frame or two lost mid-hold
+        progress = Math.max(progress, (now - p.pauseSince) / HOLD);
+        continue;
+      }
       p.pauseSince = 0;
-      toast(wasPlaying ? 'Paused · lower your arms, then make the T again to resume' : 'Resuming…');
-      return;
+      p.releaseSince ||= now;
+      if (now - p.releaseSince >= RELEASE) p.pauseArmed = true;
     }
   }
+  showHold(progress);
+}
+function showHold(f) {
+  holdBar.classList.toggle('on', f > 0);
+  if (f <= 0) return;
+  holdBar.firstChild.textContent = game.state === 'paused' ? 'Hold the T to resume' : 'Hold the T to pause';
+  holdBar.lastChild.firstChild.style.width = Math.min(100, f * 100).toFixed(0) + '%';
 }
 
 // Every player holds both hands up for ~1 second → start (or restart) the run.

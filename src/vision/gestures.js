@@ -77,10 +77,14 @@ export function readGestures(p, r, now) {
   }
 }
 
-// Either wrist clearly above the nose (used for the hoverboard).
+// Either hand raised above the head (used for the hoverboard): wrist above the nose and roughly above
+// its own shoulder, so an arm stretched out to the side for the pause "T" doesn't count.
 export function handRaised(lm) {
-  const nose = lm[LM.NOSE];
-  return [lm[LM.L_WRIST], lm[LM.R_WRIST]].some(w => (w.visibility ?? 1) > 0.5 && w.y < nose.y - 0.06 && w.y > -0.05);
+  const nose = lm[LM.NOSE], a = camInfo.aspect;
+  const ls = lm[LM.L_SHOULDER], rs = lm[LM.R_SHOULDER];
+  const sw = Math.max(0.03, Math.hypot((ls.x - rs.x) * a, ls.y - rs.y));
+  return [[lm[LM.L_WRIST], ls], [lm[LM.R_WRIST], rs]].some(([w, sh]) =>
+    (w.visibility ?? 1) > 0.5 && w.y < nose.y - 0.06 && w.y > -0.05 && Math.abs(w.x - sh.x) * a / sw < 0.9);
 }
 
 // Both wrists above the nose = "hands up" (used to start the game without touching the keyboard).
@@ -89,29 +93,28 @@ export function handsRaised(lm) {
   return lw.y < nose.y - 0.03 && rw.y < nose.y - 0.03 && lw.y > -0.05 && rw.y > -0.05;
 }
 
-// Pause gesture: a "T" — both arms stretched straight out to the sides at shoulder height.
+// Pause gesture: a "T" — both arms stretched out to the sides, roughly at shoulder height.
 // (Crossed arms were unreliable: the wrists hide in front of the chest and the model loses them.)
-// Returns true for a T, false when both arms are clearly in (a release), null when unsure.
+// Returns true for a T, false for anything else, null only when the shoulders can't be seen.
 // Measured in shoulder widths from each shoulder, so it works at any distance and mirrored or not.
+// Deliberately forgiving: arms a bit high or low still count, and a wrist that has left the picture
+// is fine as long as the elbow is clearly out to the side.
 export function pauseGesture(lm) {
   const a = camInfo.aspect;
   const ls = lm[LM.L_SHOULDER], rs = lm[LM.R_SHOULDER];
-  const seen = (v, min = 0.4) => v && (v.visibility ?? 1) >= min;
+  const seen = (v, min = 0.3) => v && (v.visibility ?? 1) >= min;
   if (!seen(ls, 0.5) || !seen(rs, 0.5)) return null;
   const mid = (ls.x + rs.x) / 2;
   const sw = Math.hypot((ls.x - rs.x) * a, ls.y - rs.y);
   if (sw < 0.03) return null;
-  const arms = [[ls, lm[LM.L_ELBOW], lm[LM.L_WRIST]], [rs, lm[LM.R_ELBOW], lm[LM.R_WRIST]]].map(([sh, el, wr]) => {
+  const arm = (sh, el, wr) => {
     const out = Math.sign(sh.x - mid);                        // which way is "outwards" for this arm
     const reach = (v) => (v.x - sh.x) * out * a / sw;          // sideways distance from the shoulder
     const lift = (v) => (sh.y - v.y) / sw;                     // height above the shoulder
-    if (!seen(el)) return { t: false, released: false };
-    const elbowOut = reach(el) > 0.45 && Math.abs(lift(el)) < 0.6;
-    // a wrist that left the picture is fine as long as the elbow is clearly out at shoulder height
-    const wristOut = !seen(wr) || (reach(wr) > 1.0 && Math.abs(lift(wr)) < 0.75);
-    return { t: elbowOut && wristOut, released: seen(wr) && reach(wr) < 0.7 };
-  });
-  if (arms.every(x => x.t)) return true;
-  if (arms.every(x => x.released)) return false;   // arms in (hanging, pumping or raised): a release
-  return null;
+    if (!seen(el)) return false;
+    const er = reach(el), elbowOut = er > 0.4 && lift(el) > -0.7 && lift(el) < 0.8;
+    if (!seen(wr)) return elbowOut && er > 0.55;
+    return elbowOut && reach(wr) > Math.max(0.85, er + 0.2) && lift(wr) > -0.9 && lift(wr) < 0.8;
+  };
+  return arm(ls, lm[LM.L_ELBOW], lm[LM.L_WRIST]) && arm(rs, lm[LM.R_ELBOW], lm[LM.R_WRIST]);
 }
