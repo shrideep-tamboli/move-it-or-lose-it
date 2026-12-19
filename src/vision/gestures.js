@@ -12,6 +12,7 @@ import { camInfo } from './tracking.js';
 // still moving instead of only after you have fully arrived. Slow drift (below MIN_SPEED) is ignored.
 const LEAD = 0.1;        // seconds of look-ahead
 const MIN_SPEED = 1.6;   // shoulder-widths per second
+const DUCK_HOLD = 140;   // ms the shoulders must stay below the squat line before it counts as a duck
 const ahead = (v, cap) => Math.abs(v) <= MIN_SPEED ? 0
   : Math.max(-cap, Math.min(cap, (v - Math.sign(v) * MIN_SPEED) * LEAD));
 
@@ -21,7 +22,6 @@ export function readGestures(p, r, now) {
   p.rise = (b.y - s.y) / b.w;   // how far your shoulders went up (+ = up, − = down)
   const dx = p.dx + ahead(p.vx || 0, 0.2);
   const rise = p.rise + ahead(p.vRise || 0, settings.jumpT * 0.5);
-  const dropAhead = -p.rise + ahead(-(p.vRise || 0), settings.duckT * 0.3);
 
   // ---- LANES: where you stand is your lane. ----
   // Hysteresis (h): you must step a bit further to change lane than to stay in it, so it doesn't flicker
@@ -37,6 +37,7 @@ export function readGestures(p, r, now) {
   if (p.jumpArmed && rise > settings.jumpT && now > p.ignoreJumpUntil && !p.duck) {
     p.jumpArmed = false;
     p.ignoreDuckUntil = now + 650;     // your knees bend when you land — don't mistake that for a duck
+    p.duckSince = 0;
     p.jumpFlashUntil = now + 350;
     jump(r);
   } else if (!p.jumpArmed && p.rise < settings.jumpT * 0.45) {
@@ -44,12 +45,18 @@ export function readGestures(p, r, now) {
   }
 
   // ---- DUCK: shoulders drop below the threshold. Rolls for as long as you stay down. ----
+  // Bending your knees to "load" a jump dips the shoulders and comes straight back up, so a duck needs
+  // a deep drop (the squat line) that is also held for DUCK_HOLD ms and is not already on its way up.
   const drop = -p.rise;
-  if (!p.duck && dropAhead > settings.duckT && now > p.ignoreDuckUntil) {
+  const rising = (p.vRise || 0) > 0.6;
+  if (drop > settings.duckT && !rising) p.duckSince ||= now;
+  else if (!p.duck) p.duckSince = 0;
+  if (!p.duck && p.duckSince && now - p.duckSince >= DUCK_HOLD && now > p.ignoreDuckUntil) {
     p.duck = true;
     startDuck(r);
   } else if (p.duck && drop < settings.duckT * 0.6) {
     p.duck = false;
+    p.duckSince = 0;
     p.ignoreJumpUntil = now + 300;     // standing back up shouldn't count as a jump
   }
   r.poseDuck = p.duck && controlsActive();

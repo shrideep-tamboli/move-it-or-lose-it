@@ -8,6 +8,8 @@ import { setQuality } from '../world/post.js';
 import { startRun, startCountdown, togglePause, primaryAction, resetWins, resetRun, rideBoard, setRunMode } from '../game/game.js';
 import { names, setName, checkName } from '../progress.js';
 import { fetchBoard } from '../leaderboard.js';
+import { setBotMode } from '../game/game.js';
+import { setBotLevel } from '../game/bot.js';
 import { startCamera, beginCalibration, visionReady } from '../vision/vision.js';
 import { unlockAudio, musicEnabled, setMusicEnabled } from '../audio.js';
 import { toast } from './dom.js';
@@ -22,6 +24,8 @@ const KEY_HELP = PLAYER_COUNT === 2
   ? 'P1: A D W S, E board  ·  P2: ← → ↑ ↓, Shift board  ·  P pause'
   : '← → switch lanes · ↑ / Space jump · ↓ roll · E hoverboard · P pause';
 
+const BOT_KEY_HELP = '← → or A D switch lanes · ↑ / W jump · ↓ / S roll · E hoverboard · P pause';
+
 function recalibrate() {
   if (game.mode === 'camera' && visionReady()) beginCalibration();
   else toast('Start with the camera to calibrate');
@@ -29,7 +33,7 @@ function recalibrate() {
 
 // Everyone needs a usable name before a run (it goes on the leaderboard and the results).
 function namesReady() {
-  for (let i = 0; i < PLAYER_COUNT; i++) {
+  for (let i = 0; i < (game.bot ? 1 : PLAYER_COUNT); i++) {
     const input = document.getElementById('name' + i);
     const res = checkName(input ? input.value : names[i]);
     if (res.error) {
@@ -39,7 +43,7 @@ function namesReady() {
     }
     setName(i, res.name);
   }
-  if (PLAYER_COUNT === 2 && names[0].toLowerCase() === names[1].toLowerCase()) {
+  if (!game.bot && PLAYER_COUNT === 2 && names[0].toLowerCase() === names[1].toLowerCase()) {
     toast('The two players need different names', 2600);
     document.getElementById('name1')?.focus();
     return false;
@@ -58,8 +62,8 @@ const BUTTONS = {
     btn.classList.toggle('on', musicEnabled());
     btn.setAttribute('aria-pressed', String(musicEnabled()));
   },
-  camera: () => { if (namesReady()) startCamera(); },
-  keyboard: () => { if (!namesReady()) return; game.mode = 'keyboard'; startRun(); toast(KEY_HELP, 4500); },
+  camera: () => { if (namesReady()) { setBotMode(false); startCamera(); }; },
+  keyboard: () => { if (!namesReady()) return; setBotMode(false); game.mode = 'keyboard'; startRun(); toast(KEY_HELP, 4500); },
   runmode: (btn) => { setRunMode(btn.dataset.m); resetRun(); screens.menu(); },
   leaderboard: () => openLeaderboard({ duo: PLAYER_COUNT === 2, daily: game.runMode === 'daily', camera: true }),
   lbtab: (btn) => {
@@ -69,6 +73,9 @@ const BUTTONS = {
     if (btn.dataset.camera != null) view.camera = btn.dataset.camera === '1';
     openLeaderboard(view);
   },
+  botCamera: () => { setBotMode(true); if (namesReady()) startCamera(); },
+  botKeyboard: () => { setBotMode(true); if (!namesReady()) return; game.mode = 'keyboard'; startRun(); toast(BOT_KEY_HELP, 4500); },
+  botLevel: (btn) => { setBotLevel(btn.dataset.level); screens.menu(); },
   run: startRun,
   resume: startCountdown,
   recalibrate,
@@ -118,7 +125,7 @@ export function setupInput() {
       return;
     }
     if (KEYS[k]) {
-      const [i, action] = KEYS[k], r = runners[i];
+      const [i, action] = KEYS[k], r = runners[game.bot ? 0 : i];   // against the bot, both key sets drive you
       if (action === 'left') moveLane(r, -1);
       else if (action === 'right') moveLane(r, 1);
       else if (action === 'jump') jump(r);

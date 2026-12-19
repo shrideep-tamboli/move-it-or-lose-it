@@ -6,6 +6,7 @@ import { START_SPEED } from '../config.js';
 export const game = {
   state: 'menu',
   mode: 'keyboard',      // 'keyboard' or 'camera'
+  bot: false,            // 2-player page only: one person races a computer-controlled P2
   d: 0,                  // distance run so far (all runners share it)
   prevD: 0,              // start-of-frame distance for swept collision/pickup checks
   speed: START_SPEED,

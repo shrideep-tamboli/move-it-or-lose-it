@@ -290,3 +290,6 @@ body.cam-setup #pickhint { display: block; }
 .stats .runsum.small b { font-weight: 800; }
 .stats .newbadges .badge-item { font: 600 12px Archivo, sans-serif; }
 .lb .up { color: #38d97a; } .lb .down { color: #ff7b7b; }
+
+/* Racing the bot: there is no camera person for P2, so hide P2's gesture chips. */
+body.bot #chips1 { display: none; }

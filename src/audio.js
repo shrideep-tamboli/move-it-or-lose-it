@@ -96,9 +96,9 @@ export function unlockAudio() {
 }
 
 // One "blip": a tone that slides from f0 to f1 Hz and fades out.
-function tone(f0, f1, dur, type = 'square', vol = 0.06) {
+function tone(f0, f1, dur, type = 'square', vol = 0.06, delay = 0) {
   if (!actx) return;
-  const t = actx.currentTime, osc = actx.createOscillator(), gain = actx.createGain();
+  const t = actx.currentTime + delay, osc = actx.createOscillator(), gain = actx.createGain();
   osc.type = type;
   osc.frequency.setValueAtTime(f0, t);
   osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
@@ -146,5 +146,11 @@ export const sfx = {
   horn: () => { tone(311, 300, 0.7, 'sawtooth', 0.05); tone(392, 380, 0.7, 'sawtooth', 0.04); },
   power: () => { tone(520, 1040, 0.12, 'triangle', 0.08); setTimeout(() => tone(780, 1560, 0.18, 'triangle', 0.07), 90); },
   shield: () => { tone(900, 200, 0.35, 'sine', 0.1); tone(300, 120, 0.3, 'triangle', 0.06); },
+  // Hitting an obstacle: a solid thud, with the pitch dropping away under it.
+  bump: () => { noise(0.2, 0.4, 900); tone(170, 45, 0.25, 'sine', 0.24); },
+  // The hoverboard takes the hit: a springy "boing" with a thud.
+  boardHit: () => { tone(240, 820, 0.24, 'triangle', 0.1); noise(0.12, 0.2, 1400); tone(130, 60, 0.2, 'sine', 0.14, 0.02); },
+  // Losing: four notes sliding down.
+  lose: () => { [392, 330, 262, 196].forEach((f, i) => tone(f, f * 0.97, 0.34, 'triangle', 0.09, i * 0.2)); },
   win: () => { tone(660, 990, 0.15, 'triangle', 0.08); setTimeout(() => tone(990, 1320, 0.25, 'triangle', 0.08), 150); },
 };

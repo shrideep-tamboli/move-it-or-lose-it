@@ -10,7 +10,8 @@ import { boardId, submitScore, todayUTC } from '../leaderboard.js';
 import { hitObstacle, absorbHit, collectCoins, collectPowers } from './collisions.js';
 import { fx } from '../world/effects.js';
 import { scrollWorld } from '../world/environment.js';
-import { people } from '../vision/tracking.js';
+import { people, setHumans } from '../vision/tracking.js';
+import { updateBot, resetBot } from './bot.js';
 import { sfx, unlockAudio } from '../audio.js';
 import { loadClips } from '../voices.js';
 import { bigText, hideCard } from '../ui/dom.js';
@@ -23,11 +24,20 @@ import { toast } from '../ui/dom.js';
 export const records = {
   best: store.get('bodyrush.best', 0),
   wins: Object.assign({ p1: 0, p2: 0 }, store.get('bodyrush.duoWins', {})),
+  botWins: Object.assign({ p1: 0, p2: 0 }, store.get('bodyrush.botWins', {})),   // p1 = you, p2 = the bot
 };
 
 // 'endless' or 'daily' (1 player only): the daily challenge is the same seeded course for everyone today.
 game.runMode = store.get('mioli.runMode', 'endless');
 export function setRunMode(mode) { game.runMode = mode; store.set('mioli.runMode', mode); }
+// 2-player page only: race a computer-controlled P2 (on) or another person (off).
+export function setBotMode(on) {
+  game.bot = on && PLAYER_COUNT === 2;
+  setHumans(game.bot ? 1 : PLAYER_COUNT);
+  document.body.classList.toggle('bot', game.bot);
+  for (const el of document.querySelectorAll('.phud.p2 .badge')) el.textContent = game.bot ? 'BOT' : 'P2';
+}
+const isBot = (r) => game.bot && r.i === 1;
 
 export function resetRun() {
   resetDirector();
@@ -46,8 +56,9 @@ export function resetRun() {
   game.ai.clean = 0; game.ai.hits = 0; game.ai.rating = 0.35; game.ai.label = 'BEGINNER';
   for (const r of runners) {
     // With the camera, start each runner in the lane its player is standing in.
-    const p = people[r.i];
-    resetRunner(r, game.mode === 'camera' && p.base ? p.lane : 1);
+    const p = people[r.i];     // undefined for the bot
+    resetRunner(r, game.mode === 'camera' && p?.base ? p.lane : 1);
+    if (isBot(r)) resetBot(r);
   }
   spawn();
 }
@@ -69,7 +80,7 @@ export function startCountdown() {
 // Hoverboard request from a gesture or key, with a short note when it can't happen.
 export function rideBoard(r) {
   const why = useBoard(r);
-  const who = PLAYER_COUNT === 2 ? NAMES[r.i] + ' · ' : '';
+  const who = PLAYER_COUNT === 2 ? (game.bot ? '' : NAMES[r.i] + ' · ') : '';
   if (!why) toast(`${who}Hoverboard! It takes one hit`);
   else if (why === 'none left') toast(`${who}No hoverboards left · one more every ${BOARD_STASH.every} m`);
   return !why;
@@ -100,13 +111,14 @@ function crash(crashedRunners) {
     r.crashed = true; r.vy = 5; r.rollT = 0; r.shake = 0.6; r.jetT = 0;
     fx.crash(r.ox + r.x, r.y + 1, -0.4);
   }
+  sfx.bump();
   sfx.crash();
   if (PLAYER_COUNT === 2) {
     if (crashedRunners.length === 1) {
       const loser = crashedRunners[0].i, winner = loser === 0 ? 1 : 0;
       bigText('CRASH', '#ff5b61', [loser]);
       bigText('WIN!', '#38d97a', [winner]);
-      setTimeout(sfx.win, 350);
+      setTimeout(game.bot && loser === 0 ? sfx.lose : sfx.win, 350);   // against the bot, losing gets its own sound
     } else {
       bigText('CRASH', '#ff5b61');
     }
@@ -144,7 +156,7 @@ function gameOver() {
   const duoNames = runs.map(r => checkName(r.name).name);
   game.duoBoard = boardId({ duo: true, camera });
   game.duoResult = null;
-  if (duoNames.every(Boolean) && duoNames[0].toLowerCase() !== duoNames[1].toLowerCase()) {
+  if (!game.bot && duoNames.every(Boolean) && duoNames[0].toLowerCase() !== duoNames[1].toLowerCase()) {
     submitScore({ board: game.duoBoard, players: duoNames, winner, distance: Math.floor(game.d), seconds: Math.max(1, Math.round(game.runTime)) })
       .then(res => {
         game.duoResult = res;
@@ -154,7 +166,7 @@ function gameOver() {
   } else {
     game.duoResult = { error: 'Give both players different names on the menu to rate your races' };
   }
-  if (winner >= 0) { records.wins[winner ? 'p2' : 'p1']++; store.set('bodyrush.duoWins', records.wins); }
+  if (winner >= 0) { const tally = game.bot ? records.botWins : records.wins; tally[winner ? 'p2' : 'p1']++; store.set(game.bot ? 'bodyrush.botWins' : 'bodyrush.duoWins', tally); }
   showDuoResult();
 }
 
@@ -162,7 +174,7 @@ export function showDuoResult() {
   screens.duoGameOver({
     losers: game.losers,
     coins: runners.map(r => r.coins),
-    wins: records.wins,
+    wins: game.bot ? records.botWins : records.wins,
     distance: Math.floor(game.d),
     camera: game.mode === 'camera',
     runs: game.duoRuns,
@@ -172,8 +184,9 @@ export function showDuoResult() {
 }
 
 export function resetWins() {
-  records.wins.p1 = records.wins.p2 = 0;
-  store.set('bodyrush.duoWins', records.wins);
+  const tally = game.bot ? records.botWins : records.wins;
+  tally.p1 = tally.p2 = 0;
+  store.set(game.bot ? 'bodyrush.botWins' : 'bodyrush.duoWins', tally);
   if (game.state === 'over') showDuoResult();
 }
 
@@ -214,6 +227,7 @@ export function update(dt, now) {
 
   // Freeze the runners while paused (or waiting for a player to come back into view).
   if (game.state !== 'paused' && game.state !== 'lost') for (const r of runners) {
+    if (isBot(r)) updateBot(r, now);
     r.prevX = r.x;
     updateRunner(r, dt);
   }
@@ -255,7 +269,7 @@ export function update(dt, now) {
       r.nextBoardAt += BOARD_STASH.every;
       if (r.boards < BOARD_STASH.max) {
         r.boards++;
-        toast(`${PLAYER_COUNT === 2 ? NAMES[r.i] + ' · ' : ''}+1 hoverboard · raise a hand to ride it`);
+        if (!isBot(r)) toast(`${PLAYER_COUNT === 2 ? NAMES[r.i] + ' · ' : ''}+1 hoverboard · raise a hand to ride it`);
       }
     }
     scrollWorld(dz, dt);
@@ -264,7 +278,7 @@ export function update(dt, now) {
     const crashed = runners.filter(r => {
       const o = hitObstacle(r);
       r.lastObstacle = o;
-      return o && !absorbHit(r, o);              // a hoverboard shield takes the hit instead
+      return o && !absorbHit(r, o);              // a hoverboard takes the hit instead
     });
     if (crashed.length) crash(crashed);
     else { runners.forEach(r => { collectCoins(r); collectPowers(r); }); trackDodges(); }

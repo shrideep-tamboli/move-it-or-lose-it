@@ -26,7 +26,7 @@ export const runners = TRACK_OFFSETS.map((ox, i) => ({
   phase: 0, spin: 0, fall: 0, shake: 0, flip: false, flipT: 0, landT: 0, dustT: 0,
   power: noPowers(),// seconds left on each power-up
   jetT: 0,          // seconds of jetpack flight left
-  invuln: 0,        // seconds of "can't crash" after the shield breaks or the jetpack ends
+  invuln: 0,        // seconds of "can't crash" after the hoverboard breaks or the jetpack ends
   crashed: false,
   coins: 0,
   boards: 0,        // hoverboards carried, ridden on demand (useBoard)
@@ -80,7 +80,7 @@ export function resetRunner(r, lane = 1) {
   });
 }
 
-// Ride a hoverboard from the stash: a shield that takes one hit. Returns why it didn't, if it didn't.
+// Ride a hoverboard from the stash: it carries you and takes one hit. Returns why it didn't, if it didn't.
 export function useBoard(r) {
   if (game.state !== 'playing' || r.crashed) return 'not now';
   if (r.power.board > 0) return 'already riding';

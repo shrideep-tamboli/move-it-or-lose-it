@@ -12,7 +12,9 @@
 import * as THREE from 'three';
 
 const HIP_Y = 0.8;          // hip pivot height on a 1.78 m runner
-const SAMPLES = 24;         // ground-contact table resolution over one stride
+const SAMPLES = 48;         // ground-contact table resolution over one stride
+const STANCE = 0.42;        // share of a leg's cycle spent on the ground; the rest is swing, so both feet are
+                            // briefly in the air twice per stride (that is what makes it look like running)
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mean = (pts) => pts.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(Math.max(1, pts.length));
@@ -149,7 +151,9 @@ export function rigRunner(holder) {
       const top = w.map((x, k) => k).sort((x, y) => w[y] - w[x]).slice(0, 4);
       const sum = top.reduce((s, k) => s + w[k], 0) || 1;
       top.forEach((k, j) => { idx[a.i * 4 + j] = k; wts[a.i * 4 + j] = w[k] / sum; });
-      if (leg > 0.9 && (w[LEG_F + 2] + w[LEG_B + 2] > 0.5 * leg) && a.i % 2 === 0) feet.push({ p, w: top.map(k => [k, w[k] / sum]) });
+      if (leg > 0.9 && (w[LEG_F + 2] + w[LEG_B + 2] > 0.5 * leg) && a.i % 2 === 0) {
+        feet.push({ p, leg: w[LEG_F] + w[LEG_F + 1] + w[LEG_F + 2] >= w[LEG_B] + w[LEG_B + 1] + w[LEG_B + 2] ? 0 : 1, w: top.map(k => [k, w[k] / sum]) });
+      }
     }
     o.geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
     o.geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wts, 4));
@@ -171,9 +175,10 @@ export function rigRunner(holder) {
     K: bend(B) - bend(F),             // knee difference
     // foot tilt difference (flat front foot vs pushing-off back foot), kept to a believable range
     D: Math.min(1.9, Math.max(0.7, B.footDir - F.footDir)),
-    E: 0.75,                          // extra knee lift while the foot swings forward (radians)
+    E: 1.15,                          // extra knee bend while the foot swings forward (radians)
     // Which arm swings with which leg: the arm on the other side of the body from the forward leg.
     frontSide: Math.sign(F.knee.x) || 1,
+    legY: [0, 0],                     // per-leg hip height correction (set below)
     lift: [],
   };
 
@@ -181,17 +186,32 @@ export function rigRunner(holder) {
   // touches the ground. Small dips are allowed (both feet off the ground is part of running).
   const inv = skeleton.boneInverses, m = new THREE.Matrix4(), v = new THREE.Vector3(), out = new THREE.Vector3();
   const rig = findRig(holder);
-  for (let s = 0; s < SAMPLES; s++) {
+  // Lowest point of each foot at every sample of the stride: [front leg, back leg].
+  const lows = () => Array.from({ length: SAMPLES }, (_, s) => {
     poseRunner(rig, s / SAMPLES * Math.PI * 2, 1);
     root.updateMatrixWorld(true);
-    let low = Infinity;
+    const low = [Infinity, Infinity];
     for (const f of feet) {
       out.set(0, 0, 0);
       for (const [k, w] of f.w) if (w) out.addScaledVector(v.copy(f.p).applyMatrix4(m.multiplyMatrices(chain[k].matrixWorld, inv[k])), w);
-      low = Math.min(low, out.y);
+      low[f.leg] = Math.min(low[f.leg], out.y);
     }
-    data.lift.push(Number.isFinite(low) ? Math.max(-0.04, -low) : 0);
-  }
+    return low;
+  });
+  // The two sculpted legs are not the same length, so with the same swing one foot would reach the ground and
+  // the other would hover above it (the runner looked like it was hopping on one leg). Find how high each
+  // foot gets while it should be planted, then lower the higher leg's hip so both feet land at the same height.
+  const planted = [Infinity, Infinity];
+  lows().forEach((low, s) => {
+    for (const leg of [0, 1]) {
+      const u = (s / SAMPLES + (leg ? 0.5 : 0)) % 1;       // where this leg is in its own cycle
+      if (u < STANCE && Number.isFinite(low[leg])) planted[leg] = Math.min(planted[leg], low[leg]);
+    }
+  });
+  const target = Math.min(...planted);
+  if (Number.isFinite(target)) data.legY = planted.map(p => Math.max(-0.12, Math.min(0, target - p)));
+  // Ground-contact table: with the legs levelled, how far the body must rise at each point of the stride.
+  for (const low of lows()) data.lift.push(Math.max(-0.04, -Math.min(...low)) || 0);
   poseRunner(rig, 0, 0);
   root.updateMatrixWorld(true);
   return true;
@@ -211,14 +231,27 @@ export function findRig(body) {
 // phase: stride angle (one full turn = two steps). amount: 0 = the sculpted pose, 1 = full running stride.
 // Angles are worked out as "how far back" (positive = towards +z); bone rotation.x is the negative.
 export function poseRunner(rig, phase, amount) {
-  const { S, K, D, E, frontSide } = rig.data;
-  for (const [[hip, knee, ankle], offset, sculpt] of [[rig.front, 0, 0], [rig.back, Math.PI, 1]]) {
-    const th = phase + offset;
-    const w = (1 - Math.cos(th)) / 2;                     // 0 = foot forward, 1 = foot back
-    const swing = E * Math.max(0, -Math.sin(th));         // knee lift while the foot travels forward
+  const { S, K, D, E, frontSide, legY } = rig.data;
+  for (const [[hip, knee, ankle], offset, sculpt, leg] of [[rig.front, 0, 0, 0], [rig.back, Math.PI, 1, 1]]) {
+    hip.position.y = HIP_Y + (legY?.[leg] || 0) * amount;   // levels the two legs (see rigRunner)
+    // u = where this leg is in its cycle: 0 = foot lands out in front, STANCE = toe-off, 1 = lands again.
+    const u = (((phase + offset) / (Math.PI * 2)) % 1 + 1) % 1;
+    let w, swing, tilt;                                   // w: 0 = foot forward, 1 = foot back
+    if (u < STANCE) {
+      // Stance: the foot is planted and the body travels over it, so it moves back at an even pace
+      // (matching the scrolling ground), with the knee soaking up the landing in the first part.
+      const x = u / STANCE;
+      w = x;
+      swing = E * 0.22 * Math.sin(Math.PI * Math.min(1, x * 1.6));
+      tilt = smooth(0.7, 1, x);                           // flat foot, then up on the toes to push off
+    } else {
+      // Swing: the leg whips forward with the heel kicked up, then reaches out to land.
+      const x = (u - STANCE) / (1 - STANCE);
+      w = 1 - smooth(0, 1, Math.pow(x, 0.85));
+      swing = E * Math.sin(Math.PI * Math.pow(x, 0.7));   // knee flexes early, straightens before landing
+      tilt = w;
+    }
     const dHip = S * (w - sculpt), dKnee = K * (w - sculpt) + swing;
-    // Foot: flat while on the ground, tipping onto the toes only at push-off.
-    const tilt = Math.sin(th) >= 0 ? smooth(0.55, 1, w) : w;
     const dFoot = D * (tilt - sculpt);
     hip.rotation.x = -dHip * amount;
     knee.rotation.x = -dKnee * amount;
@@ -230,8 +263,8 @@ export function poseRunner(rig, phase, amount) {
   if (rig.spine) {
     // Lean into the run, dip slightly at each footfall, and turn the shoulders against the hips:
     // when the right leg swings forward the right shoulder goes back.
-    rig.spine.rotation.x = (-0.1 - 0.03 * Math.abs(Math.sin(phase))) * amount;
-    rig.spine.rotation.y = 0.16 * c * frontSide * amount;
+    rig.spine.rotation.x = (-0.12 - 0.03 * Math.abs(Math.sin(phase))) * amount;
+    rig.spine.rotation.y = 0.2 * c * frontSide * amount;
   }
   for (const [arm, side] of [[rig.armL, -1], [rig.armR, 1]]) {
     const [shoulder, elbow] = arm;
@@ -239,9 +272,10 @@ export function poseRunner(rig, phase, amount) {
     // The arm on the same side as the forward leg swings back, the other one forward.
     const forward = -c * (side === frontSide ? 1 : -1);
     // pump from the shoulder: a little less forward than back, so the fists stay below the chin
-    shoulder.rotation.x = (forward > 0 ? 0.34 * forward : 0.55 * forward) * amount;
-    shoulder.rotation.z = side * 0.12 * amount;                       // elbows slightly out from the body
-    elbow.rotation.x = (0.6 + 0.25 * Math.max(0, forward)) * amount;  // forearm bent up, a bit more in front
+    shoulder.rotation.x = (forward > 0 ? 0.42 * forward : 0.7 * forward) * amount;
+    shoulder.rotation.z = side * 0.1 * amount;                        // elbows slightly out from the body
+    // Elbows stay bent about 90°; the forearm closes a little more as the hand comes forward.
+    elbow.rotation.x = (0.85 + 0.3 * Math.max(0, forward) - 0.1 * Math.max(0, -forward)) * amount;
   }
 }
 

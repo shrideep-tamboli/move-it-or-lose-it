@@ -36,6 +36,7 @@ const badgeShelf = () => {
   return `<details class="note badges"><summary>Badges · ${have.size}/${BADGES.length}</summary>
     <div class="badgegrid">${BADGES.map(b => `<span class="badge-item${have.has(b.id) ? ' got' : ''}" title="${esc(b.hint)}">${b.icon} ${esc(b.name)}</span>`).join('')}</div></details>`;
 };
+import { BOT_LEVELS, botSettings } from '../game/bot.js';
 const MOVES = (side = 'Step sideways to switch lanes', up = 'Hop to jump hurdles', down = 'Squat to roll under gates') => `
   <ul class="moves">
     <li><b>Step</b>${side.replace(/^Step\s*/i, '')}</li>
@@ -57,7 +58,7 @@ const quality = () => `
     ${['low', 'high', 'ultra'].map(q => `<button class="seg${graphics.quality === q ? ' on' : ''}" data-action="quality" data-q="${q}" aria-pressed="${graphics.quality === q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}
     <button class="seg${musicEnabled() ? ' on' : ''}" data-action="music" aria-pressed="${musicEnabled()}">Music ${musicEnabled() ? 'On' : 'Off'}</button>
   </div>`;
-const handBars = () => DUO
+const handBars = () => duoHumans()
   ? `<div class="pair" style="margin:4px 0">
        <div><div class="who p1">P1</div><div class="bar p1"><i id="hands0"></i></div></div>
        <div><div class="who p2">P2</div><div class="bar p2"><i id="hands1"></i></div></div>
@@ -74,6 +75,18 @@ const picker = () => `<div class="pickwrap">${chosenCharacters.map((sel, p) => `
       </button>`).join('')}
     </div>
   </div>`).join('')}</div>`;
+
+// 2-player page: race a computer-controlled P2 instead of a friend.
+const botBlock = () => `
+  <div class="quality" role="group" aria-label="Bot level">
+    <span>Race a bot</span>
+    ${Object.entries(BOT_LEVELS).map(([id, l]) => `<button class="seg${botSettings.level === id ? ' on' : ''}" data-action="botLevel" data-level="${id}" aria-pressed="${botSettings.level === id}">${l.label}</button>`).join('')}
+  </div>
+  <div class="actions">
+    <button class="btn" data-action="botCamera">Bot race · camera</button>
+    <button class="btn" data-action="botKeyboard">Bot race · keyboard</button>
+  </div>
+  <p class="note">The bot takes the P2 side and plays by the same rules, but it can misjudge a jump or freeze at a train, so you can beat it.</p>`;
 
 let lastError = '';
 export function menu(error = lastError) {
@@ -92,6 +105,7 @@ export function menu(error = lastError) {
       <button class="btn" data-action="keyboard">Race with keyboard</button>
       <a class="btn ghost" href="index.html">1 player</a>
     </div>
+    ${botBlock()}
     ${quality()}
     ${voiceControls()}
     <p class="note err">${error}</p>
@@ -129,7 +143,7 @@ export function loading(title, text, percent) {
 }
 
 export function calibration() {
-  showCard(DUO ? `
+  showCard(duoHumans() ? `
     <h2>Calibrating both players</h2>
     <p>Stand <strong>side by side</strong> about 2.5 m back, with space between you to step sideways.
        Shoulders (ideally down to the knees) visible. <strong>Hold still.</strong></p>
@@ -151,13 +165,13 @@ export function calibration() {
 
 export function ready({ offCenter }) {
   showCard(`
-    <h2>${DUO ? 'Both players calibrated' : "You're calibrated"}</h2>
+    <h2>${duoHumans() ? 'Both players calibrated' : "You're calibrated"}</h2>
     ${offCenter ? `<p class="err">You're quite far to the ${offCenter} of the frame — side-steps may go out of view. Press <kbd>C</kbd> to recalibrate nearer the middle.</p>` : ''}
     ${MOVES('Step sideways: where you stand is your lane', 'Hop up', 'Squat down')}
-    <p>The game is now locked on to ${DUO ? 'you two' : 'you'} (including your clothing colours): other people in view are ignored. To switch, click the right person in the camera preview.</p>
+    <p>The game is now locked on to ${duoHumans() ? 'you two' : 'you'} (including your clothing colours): other people in view are ignored. To switch, click the right person in the camera preview.</p>
     <p>To pause, stretch both arms straight out to the sides (a T) for one second.</p>
-    <p>Try it now — ${DUO ? 'each runner copies its player' : 'the runner copies you'}.</p>
-    <p><strong>${DUO ? 'Both players raise both hands' : 'Raise both hands'}</strong> above your head${DUO ? 's' : ''} to start</p>
+    <p>Try it now — ${duoHumans() ? 'each runner copies its player' : 'the runner copies you'}.</p>
+    <p><strong>${duoHumans() ? 'Both players raise both hands' : 'Raise both hands'}</strong> above your head${duoHumans() ? 's' : ''} to start</p>
     ${handBars()}
     <p class="note">or press <kbd>Space</kbd></p>
   `);
@@ -168,7 +182,7 @@ export function paused() {
 }
 
 export function lost(missing) {
-  showCard(DUO
+  showCard(duoHumans()
     ? `<h2>Where did ${missing.map(who).join(' and ')} go?</h2>
        <p>Both players need to be in view. Step back into the camera frame to keep racing.</p>`
     : `<h2>Where did you go?</h2><p>Step back into the camera view to keep running. Not being picked up? Click yourself in the camera preview.</p>`);
@@ -210,10 +224,10 @@ export function soloGameOver({ score, coins, best, isBest, camera, tip, summary,
 }
 
 export function duoGameOver({ losers, coins, wins, distance, camera, runs, board }) {
-  const headline = losers.length === 2 ? "Dead heat" : `${who(losers[0] === 0 ? 1 : 0)} moved it`;
+  const headline = losers.length === 2 ? "Dead heat" : game.bot ? (losers[0] === 1 ? "You beat the bot" : "The bot moved it") : who(losers[0] === 0 ? 1 : 0) + " moved it";
   const stat = (i) => `
     <div>
-      <div class="who" style="color:${COLORS[i]}">${esc(displayName(i))} ${losers.includes(i) ? '<span class="lose">· crashed</span>' : '<span class="win">· survived</span>'}</div>
+      <div class="who" style="color:${COLORS[i]}">${game.bot ? (i ? 'BOT' : 'YOU') : esc(displayName(i))} ${losers.includes(i) ? '<span class="lose">· crashed</span>' : '<span class="win">· survived</span>'}</div>
       <div class="num">${coins[i]} <small>COINS</small></div>
       <small>MATCH WINS: ${wins[i ? 'p2' : 'p1']}</small>
       ${runs?.[i] ? `<div class="runsum small">
@@ -224,9 +238,9 @@ export function duoGameOver({ losers, coins, wins, distance, camera, runs, board
     <h2 class="big-h">${headline}</h2>
     <p>Distance: <strong>${distance} m</strong></p>
     <div class="stats versus">${stat(0)}${stat(1)}</div>
-    <div class="lb" id="lbbox"><h3>${esc(boardLabel(board || 'duo-keyboard'))}</h3>
-      <p class="note">${distance < 50 ? 'Races shorter than 50 m are not rated.' : 'Updating ratings…'}</p></div>
-    ${camera ? `<p><strong>Both players raise both hands</strong> to race again</p>${handBars()}` : ''}
+    ${game.bot ? "" : `<div class="lb" id="lbbox"><h3>${esc(boardLabel(board || 'duo-keyboard'))}</h3>
+      <p class="note">${distance < 50 ? 'Races shorter than 50 m are not rated.' : 'Updating ratings…'}</p></div>`}
+    ${camera ? `<p><strong>${game.bot ? "Raise both hands" : "Both players raise both hands"}</strong> to race again</p>${handBars()}` : ''}
     <p class="note">or press <kbd>Space</kbd></p>
     <button class="btn primary" data-action="run">Race again</button>
     ${camera ? '<button class="btn" data-action="recalibrate">Recalibrate</button>' : ''}

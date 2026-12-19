@@ -1,6 +1,6 @@
 // Step 4 of body tracking: learn each player's normal standing position ("baseline").
 // Every movement is measured relative to this, so it works for tall/short people and any distance.
-import { PLAYER_COUNT, settings } from '../config.js';
+import { settings } from '../config.js';
 import { people, camInfo } from './tracking.js';
 import { setBar } from '../ui/dom.js';
 import { $ } from '../utils.js';
@@ -29,18 +29,18 @@ export function calibrationStep(p) {
   for (const c of p.calib) { mean.x += c.x / SAMPLES; mean.y += c.y / SAMPLES; mean.w += c.w / SAMPLES; }
   const wobble = Math.max(...p.calib.map(c => Math.max(Math.abs(c.x - mean.x), Math.abs(c.y - mean.y) * 1.6)));
   if (wobble > mean.w * 0.18) { p.calib = p.calib.slice(-10); say('<strong>Hold still a moment…</strong>'); return; }
-  if (mean.w < (PLAYER_COUNT === 2 ? 0.06 : 0.07)) { p.calib = p.calib.slice(-10); say('<strong>Come a little closer</strong> to the camera.'); return; }
+  if (mean.w < (people.length === 2 ? 0.06 : 0.07)) { p.calib = p.calib.slice(-10); say('<strong>Come a little closer</strong> to the camera.'); return; }
 
   p.stable = true;
   p.candidate = mean;
-  if (PLAYER_COUNT === 2) say('<strong>Ready ✓</strong> — waiting for the other player');
+  if (people.length === 2) say('<strong>Ready ✓</strong> — waiting for the other player');
 }
 
 // When everyone is stable, lock in their baselines. Returns null (not yet) or info for the "ready" screen.
 export function tryFinishCalibration() {
   if (!people.every(p => p.stable)) return null;
 
-  if (PLAYER_COUNT === 2) {
+  if (people.length === 2) {
     // Two players stepping towards each other must not end up in the same spot.
     const a = people[0].candidate, b = people[1].candidate;
     const gap = Math.abs(b.x - a.x) / ((a.w + b.w) / 2);   // either player may stand on either side
@@ -56,5 +56,5 @@ export function tryFinishCalibration() {
 
   // 1 player: warn if they're far off-centre (side-steps may leave the picture).
   const off = (people[0].base.x - camInfo.aspect / 2) / camInfo.aspect;
-  return { offCenter: PLAYER_COUNT === 1 && Math.abs(off) > 0.18 ? (off > 0 ? 'right' : 'left') : null };
+  return { offCenter: people.length === 1 && Math.abs(off) > 0.18 ? (off > 0 ? 'right' : 'left') : null };
 }

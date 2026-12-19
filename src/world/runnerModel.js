@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { findRig, poseRunner, strideLift } from './rig.js';
 import { scene } from './scene.js';
-import { characterClone, kitClone } from './assets.js';
+import { assets, characterClone, kitClone } from './assets.js';
 import { LANE_X } from '../config.js';
 import { fx } from './effects.js';
 
@@ -26,14 +26,20 @@ export function buildRunnerModel(name) {
   shadow.renderOrder = 1;
   scene.add(shadow);
 
-  // Shield bubble shown while the hoverboard power-up is active.
-  const shield = new THREE.Mesh(
-    new THREE.SphereGeometry(1.15, 24, 16),
-    new THREE.MeshStandardMaterial({ color: 0x5fb8ff, emissive: 0x2f8fff, emissiveIntensity: 0.6, transparent: true, opacity: 0.18, depthWrite: false }),
-  );
-  shield.position.y = 0.95;
-  shield.visible = false;
-  root.add(shield);
+  // The hoverboard the runner rides (useBoard in game/runner.js). The kit model is turned so its length runs
+  // along the track, scaled to a 1.25 m board with a thin deck, and its underside is set to sit at BOARD_HOVER.
+  // While riding, the body is raised so the feet stand on the deck (see animateRunnerModel).
+  const board = kitClone('hoverboard');
+  const size = assets.kit.hoverboard.userData.size;
+  const s = BOARD_LENGTH / size.z;
+  board.scale.set(s, Math.min(s, BOARD_DECK / size.y), s);
+  const deck = new THREE.Group();
+  deck.add(board);
+  deck.updateMatrixWorld(true);
+  board.position.y = -new THREE.Box3().setFromObject(deck).min.y;   // base on y = 0 in the deck
+  deck.position.y = BOARD_HOVER;
+  deck.visible = false;
+  root.add(deck);
 
   // Jetpack strapped to the back while that power-up runs.
   const pack = kitClone('jetpack', { height: 0.75 });
@@ -41,7 +47,7 @@ export function buildRunnerModel(name) {
   pack.visible = false;
   pivot.add(pack);
 
-  const model = { root, turn, pivot, mirror, shadow, shield, pack, body: null, name: null };
+  const model = { root, turn, pivot, mirror, shadow, board: deck, pack, body: null, name: null };
   setCharacter(model, name);
   return model;
 }
@@ -57,11 +63,13 @@ export function setCharacter(model, name) {
 }
 
 const lerp = (a, b, t) => a + (b - a) * t;
+const BOARD_LENGTH = 1.25, BOARD_HOVER = 0.28, BOARD_DECK = 0.22;
+const BOARD_TOP = BOARD_HOVER + BOARD_DECK;   // height of the deck, where the feet stand
 
 // Make the model match the runner's state (r = runner from game/runner.js).
 export function animateRunnerModel(r, dt, { state, speed, ducking }) {
   const m = r.model;
-  const { root, turn, pivot, mirror, shadow, shield } = m;
+  const { root, turn, pivot, mirror, shadow, board } = m;
   const k = Math.min(1, dt * 10);
   const grounded = r.y <= r.ground + 0.01;
   const air = r.y - r.ground;
@@ -75,8 +83,9 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
   const celebrating = (state === 'crashed' || state === 'over') && !r.crashed;
   const running = state === 'playing' && grounded && !r.crashed;
 
-  // One turn of the phase is a full stride (two steps): about 3 steps a second at the start, faster later.
-  if (running) r.phase += dt * (6 + speed * 0.3);
+  // One turn of the phase is a full stride (two steps). The cadence rises with speed, from about 4 steps a
+  // second at the start to 5 at top speed, so the feet keep up with the ground instead of gliding over it.
+  if (running) r.phase += dt * Math.PI * (3.2 + speed * 0.07);
   else r.phase += dt * 2.2;
   const stepSin = Math.sin(r.phase);
 
@@ -108,7 +117,9 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
       // The GLB runners have a baked stride pose rather than a skeletal rig. Animate the
       // whole pose as a soft, continuous gait: push-off, counter-sway and a light landing.
       // Rise and fall with the stride so the planted foot stays on the ground instead of sliding through it.
-      bob = m.legs ? strideLift(m.legs, r.phase) * m.legAmt + 0.02 : 0.055 + Math.max(0, stepSin) * 0.105;
+      // Highest in the brief flight between steps, lowest as the planted leg takes the weight.
+      const flight = 0.5 * (1 + Math.cos(4 * Math.PI * (r.phase / (Math.PI * 2) - 0.46)));
+      bob = m.legs ? (strideLift(m.legs, r.phase) + 0.05 * flight * flight) * m.legAmt + 0.02 : 0.055 + Math.max(0, stepSin) * 0.105;
       leanX = -0.12 - speed * 0.003 + Math.cos(r.phase) * 0.035;
       sq = 1 - (1 - Math.abs(stepSin)) * 0.025;
     } else if (celebrating) {
@@ -120,7 +131,13 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
   }
   if (r.landT > 0) { r.landT -= dt; sq *= 1 - r.landT * 0.6; }
 
-  pivot.position.y = lerp(pivot.position.y, pivotY + bob, ducking ? 1 : k * 2);
+  // The stride bounce is applied as is: easing it would make the body lag behind the feet (floating, sinking).
+  // Only the big changes (jump, roll, landing) are eased.
+  m.pivotBase = ducking ? pivotY : lerp(m.pivotBase ?? pivotY, pivotY, k * 2);
+  // Riding a hoverboard lifts the body onto the deck (not while rolling or crashed).
+  const riding = r.power.board > 0 && !ducking && !r.crashed;
+  m.boardLift = lerp(m.boardLift ?? 0, riding ? BOARD_TOP : 0, Math.min(1, dt * 12));
+  pivot.position.y = m.pivotBase + bob + m.boardLift;
   pivot.rotation.x = ducking || r.flip || r.crashed ? rotX : lerp(pivot.rotation.x, rotX + leanX, k);
   pivot.rotation.z = r.crashed ? 0 : lerp(pivot.rotation.z, (LANE_X[r.lane] - r.x) * -0.12 + (running ? Math.cos(r.phase) * 0.055 : 0), k);
   pivot.rotation.y = celebrating ? pivot.rotation.y + dt * 6 : lerp(pivot.rotation.y, 0, k);
@@ -133,11 +150,10 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
   shadow.material.opacity = 0.22 * s;
 
   m.pack.visible = r.jetT > 0 && !r.crashed;
-  shield.visible = r.power.board > 0 && !r.crashed;
-  if (shield.visible) {
-    shield.material.opacity = 0.14 + Math.sin(performance.now() / 180) * 0.05 + (r.power.board < 2 ? (Math.sin(performance.now() / 60) > 0 ? 0.1 : -0.1) : 0);
-    shield.rotation.y += dt;
-  }
+  // The board hovers with a slight bob, and flickers in the last two seconds to warn that it is running out.
+  board.visible = riding;
+  board.position.y = BOARD_HOVER + Math.sin(performance.now() / 220) * 0.02;
+  if (riding && r.power.board < 2) board.visible = Math.sin(performance.now() / 60) > 0;
 
   // Effects at the feet and jetpack.
   if (running && state === 'playing') {

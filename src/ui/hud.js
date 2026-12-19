@@ -80,6 +80,6 @@ export function updateChips(now) {
     if (hint.textContent !== label) { hint.textContent = label; hint.className = pick.next ? 'p2' : 'p1'; }
   }
   const ignored = others.length ? ` · ${others.length} other${others.length > 1 ? 's' : ''} ignored` : '';
-  if (PLAYER_COUNT === 2) tag.textContent = `${people.filter(p => p.present).length} of 2 players detected${ignored}`;
+  if (people.length === 2) tag.textContent = `${people.filter(p => p.present).length} of 2 players detected${ignored}`;
   else tag.textContent = (!people[0].present ? (people[0].base ? 'waiting for you' : 'no person detected') : people[0].base ? 'locked on you' : 'calibrating') + ignored;
 }

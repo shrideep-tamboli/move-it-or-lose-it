@@ -32,7 +32,7 @@ export function hitObstacle(r) {
   return null;
 }
 
-// The hoverboard shield takes one hit instead of you. Hitting a train with it bounces you up onto the roof.
+// The hoverboard takes one hit instead of you. Hitting a train with it bounces you up onto the roof.
 export function absorbHit(r, o) {
   if (r.power.board <= 0) return false;
   r.power.board = 0;
@@ -42,7 +42,7 @@ export function absorbHit(r, o) {
   if (o.type === 'train') { r.y = ROOF_Y + 0.05; r.vy = 5; }
   r.shake = 0.3;
   fx.shield(r.ox + r.x, r.y + 1, 0);
-  sfx.shield();
+  sfx.boardHit();
   return true;
 }
 
@@ -61,7 +61,7 @@ export function collectCoins(r) {
       c.taken[r.i] = true;
       if (pulled && !touching) c.fly[r.i] = 0.01;     // let it fly to the runner (see updateCourseMeshes)
       r.coins += coinValue(r);
-      sfx.coin(r.i);
+      sfx.coin(r.i, game.bot && r.i === 1 ? 0.35 : 1);
       fx.coin(r.ox + LANE_X[c.lane], c.y, -ahead);
     }
   }

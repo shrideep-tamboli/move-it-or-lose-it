@@ -7,7 +7,7 @@ import { signature, similarity, blendSignature } from './appearance.js';
 export const camInfo = { aspect: 4 / 3 };   // webcam width / height, set when the camera starts
 
 // One entry per player. Filled in by tracking, calibration and gestures.
-export const people = Array.from({ length: PLAYER_COUNT }, (_, i) => ({
+const everyone = Array.from({ length: PLAYER_COUNT }, (_, i) => ({
   i,
   present: false, lastSeen: 0, seenSince: 0,
   lm: null,            // latest landmarks for this person
@@ -22,6 +22,14 @@ export const people = Array.from({ length: PLAYER_COUNT }, (_, i) => ({
   handsSince: 0,
   pauseSince: 0, pauseArmed: true,
 }));
+
+// The people the camera is looking for. Normally one per player; when a person races the bot (2-player
+// page) it is only the first one, and everything that loops over `people` just sees that one person.
+export const people = everyone.slice();
+export function setHumans(n) {
+  people.length = 0;
+  people.push(...everyone.slice(0, n));
+}
 
 // Summarise a person by their shoulders. Units are "image heights" so x and y are on the same scale,
 // and x is mirrored so moving to *your* right moves the point right (like looking in a mirror).
@@ -131,7 +139,7 @@ export function assignPeople(landmarkLists, now = performance.now()) {
   const left = dets.filter(d => !out.includes(d) && free.every(i => lookOf(people[i], d) >= MIN_LOOK)).sort((a, b) => b.raw.w - a.raw.w);
   if (free.length && left.length) {
     const centre = camInfo.aspect / 2;
-    if (PLAYER_COUNT === 1) {
+    if (people.length === 1) {
       // nearest the camera, with a nudge towards the middle of the picture
       const score = (d) => d.raw.w - 0.25 * Math.abs(d.raw.x - centre) * d.raw.w;
       out[0] = left.slice().sort((a, b) => score(b) - score(a))[0];

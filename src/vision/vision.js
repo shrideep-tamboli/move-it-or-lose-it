@@ -125,11 +125,11 @@ $('camwrap').addEventListener('click', (e) => {
 export function lockAt(x, y) {
   const hit = personAt(x, y);
   if (!hit) { toast('No one there · click on a person in the camera view'); return -1; }
-  const i = PLAYER_COUNT === 1 ? 0 : pick.next;
+  const i = people.length === 1 ? 0 : pick.next;
   lockOnto(hit, i, performance.now());
-  pick.next = PLAYER_COUNT === 2 ? 1 - i : 0;
+  pick.next = people.length === 2 ? 1 - i : 0;
   if (ready) beginCalibration();
-  toast(PLAYER_COUNT === 2
+  toast(people.length === 2
     ? (i === 0 ? 'P1 locked · now click P2' : 'P2 locked · both players stand still')
     : 'Locked on · stand still for a moment', 2500);
   return i;

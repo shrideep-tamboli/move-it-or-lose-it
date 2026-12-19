@@ -27,7 +27,7 @@ export const POWERUPS = {
   magnet:   { time: 9,   label: 'Magnet' },
   sneakers: { time: 10,  label: 'Super jump' },
   jetpack:  { time: 6.5, label: 'Jetpack' },
-  board:    { time: 14,  label: 'Hoverboard shield' },
+  board:    { time: 14,  label: 'Hoverboard' },
   star:     { time: 10,  label: 'Double score' },
 };
 // Hoverboards you carry and ride on demand (raise a hand, or press E / Shift): one to start each run,
@@ -73,8 +73,12 @@ export const MEDIAPIPE = {
 };
 
 // ---- Motion sensitivity (in shoulder-widths; adjustable with the sliders, saved per browser) ----
+// The squat line used to be 0.45, which a quick knee-bend before a jump could reach. It is now 0.65.
+// Anyone with the old saved value gets the new one once (settings version 2).
+const savedSettings = store.get('bodyrush.settings', {});
+if (savedSettings.v !== 2) { delete savedSettings.duckT; savedSettings.v = 2; }
 export const settings = Object.assign(
-  { laneT: 0.55, jumpT: 0.2, duckT: 0.45 },
-  store.get('bodyrush.settings', {}),
+  { laneT: 0.55, jumpT: 0.2, duckT: 0.65, v: 2 },
+  savedSettings,
 );
 export function saveSettings() { store.set('bodyrush.settings', settings); }
