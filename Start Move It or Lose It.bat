@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-echo Move It or Lose It is running at http://127.0.0.1:8765
+echo Starting Move It or Lose It at http://127.0.0.1:8765
 echo Leave this window open while you play. Press Ctrl+C to stop the server.
-python -m http.server 8765 --bind 127.0.0.1
+python serve.py 2>nul || py serve.py
 pause

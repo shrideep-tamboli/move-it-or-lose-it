@@ -119,7 +119,7 @@ export function menu(error = lastError) {
 export function loadFailed() {
   showCard(`<h2>Couldn't load the 3D models</h2>
     <p>Open the game through a local web server (use the <strong>.command</strong> launcher on Mac or <strong>.bat</strong> on Windows, or run
-    <kbd>python3 -m http.server 8765</kbd>) and visit <strong>http://localhost:8765</strong>. Opening the file directly won't work.</p>
+    <kbd>python3 serve.py</kbd>) and visit <strong>http://localhost:8765</strong>. Opening the file directly won't work.</p>
     <p class="note">The 3D library loads from the internet the first time, so you need a connection.</p>`);
 }
 
@@ -260,7 +260,7 @@ export function leaderboardScreen(view = lbView) {
   showCard(`
     <h2>Leaderboard</h2>
     <div class="quality">${tab('Endless', !view.daily, 'lbtab', 'data-daily="0"')}${tab(`Daily (${todayUTC()})`, view.daily, 'lbtab', 'data-daily="1"')}</div>
-    <div class="quality">${tab('📷 Camera', view.camera, 'lbtab', 'data-camera="1"')}${tab('⌨️ Keyboard', !view.camera, 'lbtab', 'data-camera="0"')}</div>
+    <div class="quality">${tab('🕺 Body (camera)', view.camera, 'lbtab', 'data-camera="1"')}${tab('⌨️ Keyboard', !view.camera, 'lbtab', 'data-camera="0"')}</div>
     <div class="lb" id="lbbox"><h3>${esc(boardLabel(id))}</h3><p class="note">Loading…</p></div>
     <button class="btn" data-action="menu">Back</button>
   `);

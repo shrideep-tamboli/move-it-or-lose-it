@@ -72,6 +72,8 @@ const BUTTONS = {
   quality: (btn) => { setQuality(btn.dataset.q); screens.menu(); },
 };
 
+let lastKeyHint = -Infinity;
+
 export function setupInput() {
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
@@ -99,6 +101,16 @@ export function setupInput() {
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(k)) e.preventDefault();
     if (e.repeat) return;
     unlockAudio();
+    // Camera runs are body-controlled only, so the Body leaderboard can't be won with the keyboard.
+    // Pause (P / Esc) and recalibrate (C) still work; so does Space to start or resume.
+    const bodyRun = game.mode === 'camera';
+    if (bodyRun && (KEYS[k] || ((k === ' ' || k === 'Enter') && game.state === 'playing'))) {
+      if (game.state === 'playing' && performance.now() - lastKeyHint > 4000) {
+        lastKeyHint = performance.now();
+        toast('Camera run: move with your body · keyboard steering is off', 2200);
+      }
+      return;
+    }
     if (KEYS[k]) {
       const [i, action] = KEYS[k], r = runners[i];
       if (action === 'left') moveLane(r, -1);

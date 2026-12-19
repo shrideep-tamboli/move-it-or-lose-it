@@ -12,7 +12,7 @@ Everything runs in the browser. There is no backend: the pose model runs on your
 
 ## What's new
 
-- **Names and online leaderboard**: type your name on the menu before playing (two names in 2-player mode). Solo scores go to an online leaderboard with separate boards for camera and keyboard play, and for endless runs and the daily challenge. Names are filtered for rude words and scores are sanity-checked on the server (`api/leaderboard.mjs`). The leaderboard needs a Redis database connected to the Vercel project (see *Online leaderboard setup* below); without it the game just says the leaderboard is offline.
+- **Names and online leaderboard**: type your name on the menu before playing (two names in 2-player mode). Solo scores go to an online leaderboard with separate boards for body (camera) and keyboard play, each for endless runs and the daily challenge. During camera runs keyboard steering is switched off (P, Esc and C still work), so the body boards are body-only. Names are filtered for rude words and scores are sanity-checked on the server (`api/leaderboard.mjs`). The leaderboard needs a Redis database connected to the Vercel project (see *Online leaderboard setup* below); without it the game just says the leaderboard is offline.
 - **Daily challenge**: pick *Daily challenge* on the menu for today's course (by UTC date). Everyone gets exactly the same obstacles, coins and power-ups, and difficulty rises with distance on a fixed curve instead of adapting to you. It has its own daily leaderboard.
 - **Dodge combo**: every obstacle you dodge (jump, duck, side-step or run over it on the roofs) builds a streak; every 5 in a row adds ×1 to your distance score, up to ×5. A hit taken by a hoverboard ends the streak.
 - **Workout stats**: the results show jumps, squats/rolls and side-steps, plus a rough calorie estimate in camera mode.
@@ -45,14 +45,16 @@ Models: `assets/characters.glb` and `assets/kit.glb` were made from the two Trip
 
 ## Run it
 
-**Mac** — Extract the ZIP and double-click `Start Move It or Lose It.command`. The launcher uses Python 3 and opens your default browser. Keep Terminal open while playing. Press Control+C in Terminal to stop. If the launcher is unavailable, open Terminal in the extracted folder and use the Python command below. Allow camera access when the browser asks.
+**Mac** — Extract the ZIP and double-click `Start Move It or Lose It.command`. The launcher uses Python 3 and opens your default browser. Keep Terminal open while playing. Press Control+C in Terminal to stop. If the launcher is unavailable, open Terminal in the extracted folder and run `python3 serve.py`. Allow camera access when the browser asks.
 
 
 Browsers only allow the camera on `http://localhost` (or https), and the 3D models can't load from a double-clicked file, so serve the folder:
 
 ```bash
-python3 -m http.server 8765 --bind 127.0.0.1
+python3 serve.py
 ```
+
+(`serve.py` is the same as `python3 -m http.server 8765 --bind 127.0.0.1`, but tells the browser not to cache the game's files, so after an update you never get a broken mix of old and new files. If a page ever loads blank after updating, press Cmd/Ctrl+Shift+R.)
 
 or double-click `Start Move It or Lose It.bat` on Windows. The first load needs internet (Three.js and the font come from a CDN).
 

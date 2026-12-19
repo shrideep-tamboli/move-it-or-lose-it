@@ -7,7 +7,7 @@ export const todayUTC = () => new Date().toISOString().slice(0, 10);
 export const boardId = ({ daily, camera, date = todayUTC() }) => `${daily ? 'daily-' + date : 'endless'}-${camera ? 'camera' : 'keyboard'}`;
 export const boardLabel = (id) => {
   const m = /^(endless|daily-(.+))-(camera|keyboard)$/.exec(id) || [];
-  return `${m[2] ? 'Daily ' + m[2] : 'Endless'} · ${m[3] === 'camera' ? 'Camera' : 'Keyboard'}`;
+  return `${m[2] ? 'Daily ' + m[2] : 'Endless'} · ${m[3] === 'camera' ? 'Body (camera)' : 'Keyboard'}`;
 };
 
 async function call(method, query, body) {
