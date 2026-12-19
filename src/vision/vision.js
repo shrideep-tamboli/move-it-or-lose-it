@@ -5,7 +5,7 @@ import { game } from '../game/state.js';
 import { runners } from '../game/runner.js';
 import { resetRun, startRun, togglePause } from '../game/game.js';
 import { startWebcam } from './webcam.js';
-import { loadPoseModel, detectPoses } from './poseModel.js';
+import { loadPoseModel, detectPoses, poseTiming } from './poseModel.js';
 import { people, camInfo, assignPeople, updatePeople } from './tracking.js';
 import { resetCalibration, calibrationStep, tryFinishCalibration } from './calibration.js';
 import { readGestures, handsRaised, pauseGesture } from './gestures.js';
@@ -54,6 +54,7 @@ export function beginCalibration() {
 export function processVision(now) {
   if (!ready || game.mode !== 'camera') return;
   const found = detectPoses(video, now);
+  updateReadout(now, !!found);
   if (!found) return;                       // no new video frame yet
 
   updatePeople(assignPeople(found), now);
@@ -81,6 +82,29 @@ export function processVision(now) {
   checkPauseGesture(now);
   drawOverlay();
   updateChips(now);
+}
+
+// Frame-rate readout in the corner of the camera preview: how many new camera frames arrive per
+// second, how long the pose model takes on each, and how fast the game itself is drawing.
+// A low camera rate (often caused by dim light) is the usual reason moves feel late.
+const readout = document.createElement('div');
+readout.className = 'fps';
+$('camwrap').append(readout);
+const meter = { since: 0, cam: 0, game: 0, pose: 0 };
+function updateReadout(now, newFrame) {
+  meter.game++;
+  if (newFrame) { meter.cam++; meter.pose += poseTiming.ms; }
+  if (!meter.since) { meter.since = now; return; }
+  const span = now - meter.since;
+  if (span < 500) return;
+  const cam = Math.round(meter.cam * 1000 / span), fps = Math.round(meter.game * 1000 / span);
+  const pose = meter.cam ? Math.round(meter.pose / meter.cam) : 0;
+  readout.textContent = `Camera ${cam} fps · Pose ${pose} ms · Game ${fps} fps`;
+  readout.dataset.level = cam >= 24 ? 'good' : cam >= 15 ? 'ok' : 'low';
+  const asked = video.srcObject?.getVideoTracks?.()[0]?.getSettings?.().frameRate;
+  readout.title = (asked ? `The webcam reports ${Math.round(asked)} fps. ` : '') +
+    (cam < 24 ? 'Low camera frame rate: add light to the room, or pick Low graphics.' : 'Camera frame rate is fine.');
+  Object.assign(meter, { since: now, cam: 0, game: 0, pose: 0 });
 }
 
 // Require a stable release before every hold, including after the countdown.

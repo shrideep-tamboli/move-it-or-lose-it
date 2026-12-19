@@ -1,6 +1,6 @@
 // A runner = one player's character: lane, jump/roll physics, ramps/roofs, power-ups, and the actions that control it.
 // Both the keyboard and the body-tracking code call the same input functions below.
-import { LANE_X, JUMP_V, GRAVITY, TRACK_OFFSETS, ROOF_Y, POWERUPS, JET_Y, SUPER_JUMP, chosenCharacters } from '../config.js';
+import { LANE_X, JUMP_V, GRAVITY, TRACK_OFFSETS, ROOF_Y, POWERUPS, JET_Y, SUPER_JUMP, BOARD_STASH, chosenCharacters } from '../config.js';
 import { game, controlsActive } from './state.js';
 import { trainBeside, groundAt } from './course.js';
 import { cameras } from '../world/scene.js';
@@ -28,6 +28,8 @@ export const runners = TRACK_OFFSETS.map((ox, i) => ({
   invuln: 0,        // seconds of "can't crash" after the shield breaks or the jetpack ends
   crashed: false,
   coins: 0,
+  boards: 0,        // hoverboards carried, ridden on demand (useBoard)
+  nextBoardAt: 0,   // distance at which the next hoverboard is earned
 }));
 
 export function initRunnerModels() {
@@ -60,10 +62,23 @@ export function startDuck(r) {            // body-tracking duck: rolls while you
 
 export function resetRunner(r, lane = 1) {
   Object.assign(r, {
-    lane, wantLane: lane, voiceGlide: 0, x: LANE_X[lane], y: 0, vy: 0, ground: 0, rollT: 0, jumpBuffer: 0,
+    lane, wantLane: lane, x: LANE_X[lane], y: 0, vy: 0, ground: 0, rollT: 0, jumpBuffer: 0,
     spin: 0, fall: 0, shake: 0, flip: false, flipT: 0, landT: 0, crashed: false, coins: 0,
     power: noPowers(), jetT: 0, invuln: 0,
+    boards: BOARD_STASH.start, nextBoardAt: BOARD_STASH.every,
   });
+}
+
+// Ride a hoverboard from the stash: a shield that takes one hit. Returns why it didn't, if it didn't.
+export function useBoard(r) {
+  if (game.state !== 'playing' || r.crashed) return 'not now';
+  if (r.power.board > 0) return 'already riding';
+  if (r.boards <= 0) return 'none left';
+  r.boards--;
+  givePower(r, 'board');
+  sfx.power();
+  fx.power(r.ox + r.x, r.y + 0.4, 0, 0x5fb8ff);
+  return '';
 }
 
 export function givePower(r, kind) {
@@ -92,9 +107,7 @@ export function updateRunner(r, dt) {
       }
     }
   }
-  const glide = r.voiceGlide > 0 ? 23 : 13;
-  r.voiceGlide = Math.max(0, (r.voiceGlide || 0) - dt);
-  if (!r.crashed) r.x += (LANE_X[r.lane] - r.x) * (1 - Math.exp(-glide * dt));   // frame-rate independent eased lane glide
+  if (!r.crashed) r.x += (LANE_X[r.lane] - r.x) * (1 - Math.exp(-16 * dt));   // frame-rate independent eased lane glide
 
   // Power-up timers tick only while racing.
   if (game.state === 'playing') {

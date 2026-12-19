@@ -6,6 +6,7 @@ import { MEDIAPIPE } from '../config.js';
 
 let landmarker = null;
 let lastVideoTime = -1;
+export const poseTiming = { ms: 0 };   // how long the last pose detection took (shown in the camera readout)
 
 export async function loadPoseModel(numPoses) {
   const mod = await import(MEDIAPIPE.module);
@@ -28,7 +29,9 @@ export function detectPoses(video, now) {
   if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return null;
   lastVideoTime = video.currentTime;
   try {
+    const t0 = performance.now();
     const result = landmarker.detectForVideo(video, now);
+    poseTiming.ms = performance.now() - t0;
     return (result && result.landmarks) || [];
   } catch {
     return null;

@@ -30,6 +30,9 @@ export const POWERUPS = {
   board:    { time: 14,  label: 'Hoverboard shield' },
   star:     { time: 10,  label: 'Double score' },
 };
+// Hoverboards you carry and ride on demand (raise a hand, or press E / Shift): one to start each run,
+// another every `every` metres, up to `max`.
+export const BOARD_STASH = { start: 1, every: 500, max: 3 };
 export const JET_Y = 6.4;                      // flying height with the jetpack
 export const SUPER_JUMP = 1.42;                // jump speed multiplier with sneakers (high enough to reach a roof)
 

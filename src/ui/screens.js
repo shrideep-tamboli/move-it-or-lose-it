@@ -14,12 +14,15 @@ const MOVES = (side = 'Step sideways to switch lanes', up = 'Hop to jump hurdles
     <li><b>Step</b>${side.replace(/^Step\s*/i, '')}</li>
     <li><b>Hop</b>${up.replace(/^Hop\s*/i, '')}</li>
     <li><b>Squat</b>${down.replace(/^Squat\s*/i, '')}</li>
+    <li><b>Hand up</b>to ride a hoverboard</li>
+    <li><b>Cross arms</b>for 1 s to pause</li>
   </ul>`;
 const SOLO_GUIDE = `
   <details class="note"><summary>How to play and controls</summary>
     <p>Step left or right to change lanes. Use ← / → or A / D on the keyboard.</p>
     <p>Hop over hurdles with ↑, W or Space. Squat under low gates with ↓ or S.</p>
     <p>Move around trains or follow a ramp onto the roof. Collect coins and glowing power-ups. Press P or Escape to pause. On camera, cross your arms over your chest for one second to pause.</p>
+    <p>You carry hoverboards: one at the start and another every 500 m (up to three). Raise one hand above your head for half a second, or press E, to ride one. It takes one hit for you.</p>
   </details>`;
 const quality = () => `
   <div class="quality" role="group" aria-label="Graphics quality">
@@ -73,7 +76,6 @@ export function menu(error = lastError) {
     <div class="actions">
       <button class="btn primary" data-action="camera">Play with camera</button>
       <button class="btn" data-action="keyboard">Play with keyboard</button>
-      <button class="btn" data-play-voice>Play with voice</button>
       <a class="btn ghost" href="duo.html">2 players</a>
     </div>
     ${quality()}

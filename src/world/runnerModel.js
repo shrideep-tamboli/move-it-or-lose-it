@@ -1,7 +1,8 @@
 // The runner character: one of the 3D models from assets/characters.glb, animated every frame.
-// The models are sculpted in a running pose, so the stride is made by mirroring the body left/right each
-// step (the other leg comes forward), plus a bounce, lean, flips and tumbles done by rotating groups.
+// The models are sculpted mid-stride; world/rig.js gives them a skeleton, and here the whole body is
+// posed through a run cycle each frame, plus a bounce, lean, flips and tumbles done by rotating groups.
 import * as THREE from 'three';
+import { findRig, poseRunner, strideLift } from './rig.js';
 import { scene } from './scene.js';
 import { characterClone, kitClone } from './assets.js';
 import { LANE_X } from '../config.js';
@@ -11,7 +12,7 @@ export function buildRunnerModel(name) {
   const root = new THREE.Group();     // moves around the world (lane + height)
   const turn = new THREE.Group();     // faces the camera on menus, away from it while running
   const pivot = new THREE.Group();    // lean, flips and rolls rotate around the middle of the body
-  const mirror = new THREE.Group();   // scale.x = ±1 swaps which leg is in front
+  const mirror = new THREE.Group();   // holds the character model (offset so the pivot sits mid-body)
   pivot.position.y = 0.9;
   mirror.position.y = -0.9;
   root.add(turn); turn.add(pivot); pivot.add(mirror);
@@ -49,17 +50,8 @@ export function setCharacter(model, name) {
   if (model.name === name && model.body) return;
   if (model.body) model.mirror.remove(model.body);
   model.body = characterClone(name);
-  // Some character exports contain separate limb meshes. Keep their rest pose and
-  // animate those parts around their authored pivots for a real alternating stride.
-  model.gaitParts = [];
-  model.body.updateMatrixWorld(true);
-  model.body.traverse((part) => {
-    if (!part.isMesh || !part.geometry) return;
-    const bounds = new THREE.Box3().setFromObject(part), size = bounds.getSize(new THREE.Vector3()), center = bounds.getCenter(new THREE.Vector3());
-    if (bounds.min.y < 0.16 && center.y > 0.2 && center.y < 0.82 && size.y > 0.18 && size.y < 0.92 && size.x < 0.9) {
-      model.gaitParts.push({ part, side: center.x < 0 ? -1 : 1, baseX: part.rotation.x, baseZ: part.rotation.z });
-    }
-  });
+  model.legs = findRig(model.body);   // null if the model couldn't be rigged: it then keeps its sculpted pose
+  model.legAmt = 0;
   model.mirror.add(model.body);
   model.name = name;
 }
@@ -83,20 +75,15 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
   const celebrating = (state === 'crashed' || state === 'over') && !r.crashed;
   const running = state === 'playing' && grounded && !r.crashed;
 
-  if (running) r.phase += dt * (7 + speed * 0.43);
+  // One turn of the phase is a full stride (two steps): about 3 steps a second at the start, faster later.
+  if (running) r.phase += dt * (6 + speed * 0.3);
   else r.phase += dt * 2.2;
   const stepSin = Math.sin(r.phase);
 
-  // Stride: mirror the body every half-step; the swap happens when the feet are lowest, so it reads as a step.
+  // Legs: blend into the running stride on the ground, back to the sculpted leap pose in the air or a roll.
   const strideOn = running && !ducking;
-  // Keep the sculpted stride facing the same way. Mirroring the entire model each half-step
-  // swapped the lead foot instantly and made the runner visibly pop across the track.
-  mirror.scale.x = 1;
-  for (const limb of m.gaitParts || []) {
-    const swing = strideOn ? Math.sin(r.phase + (limb.side < 0 ? Math.PI : 0)) : 0;
-    limb.part.rotation.x = limb.baseX + swing * 0.2;
-    limb.part.rotation.z = limb.baseZ + swing * 0.045;
-  }
+  m.legAmt = lerp(m.legAmt || 0, strideOn ? 1 : 0, Math.min(1, dt * 10));
+  if (m.legs) poseRunner(m.legs, r.phase, m.legAmt);
 
   let bob = 0, leanX = 0, rotX = 0, sq = 1, pivotY = 0.9, sc = 1;
   if (r.crashed) {
@@ -120,7 +107,8 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
     if (running) {
       // The GLB runners have a baked stride pose rather than a skeletal rig. Animate the
       // whole pose as a soft, continuous gait: push-off, counter-sway and a light landing.
-      bob = (0.055 + Math.max(0, stepSin) * 0.105);
+      // Rise and fall with the stride so the planted foot stays on the ground instead of sliding through it.
+      bob = m.legs ? strideLift(m.legs, r.phase) * m.legAmt + 0.02 : 0.055 + Math.max(0, stepSin) * 0.105;
       leanX = -0.12 - speed * 0.003 + Math.cos(r.phase) * 0.035;
       sq = 1 - (1 - Math.abs(stepSin)) * 0.025;
     } else if (celebrating) {

@@ -1,164 +1,33 @@
-import { commandStream, hints } from './commands.js';
-import { micMix, unlockAudio, loadLine, playLine, stopLine, duckMusic } from './audio.js';
+import { unlockAudio, loadLine, playLine, stopLine, duckMusic } from './audio.js';
 import { course } from './game/course.js';
 import { LANE_X, ROOF_Y } from './config.js';
 import { game } from './game/state.js';
-import { runners, setLane, jump, roll } from './game/runner.js';
-import { startRun, togglePause } from './game/game.js';
+import { runners } from './game/runner.js';
 import { toast } from './ui/dom.js';
 import { store } from './utils.js';
 
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+// Race commentary: short spoken calls with captions. (Voice commands were removed.)
 const synth = window.speechSynthesis;
-let mic, listening = false, retries = 0, timer, enabled = store.get('mioli.announcer', true);
+let enabled = store.get('mioli.announcer', true);
 let previousState, distance, coins, difficulty, lastCall = -Infinity, record, power;
 let generation, generated = {}, nextRequest = 0;
 const booth = document.createElement('aside');
 booth.id = 'booth';
-booth.innerHTML = '<button id="liveMic" hidden>● Mic on</button><span role="status"></span>';
+booth.innerHTML = '<span role="status"></span>';
 document.body.append(booth);
-const live = booth.firstElementChild, caption = booth.lastElementChild;
-const localLanguages = new Set();
-async function checkLanguage(lang) {
-  if (!Recognition?.available) return;
-  try {
-    const status = await Recognition.available({langs:[lang],processLocally:true});
-    if (status === 'available') localLanguages.add(lang);
-  } catch { /* Default browser recognition remains available. */ }
-}
-let hide, heardTimer, laneOrigin;
-const locales = ['en-IN','en-US','en-GB','en-AU'];
-let locale = store.get('mioli.lang', locales.includes(navigator.language) ? navigator.language : 'en-US');
-if (!locales.includes(locale)) locale = 'en-US';
-checkLanguage(locale);
-function heard(text, action) {
-  if (!text || !listening) return;
-  clearTimeout(heardTimer);
-  live.textContent = action ? '● ' + action.toUpperCase() : 'Heard “' + text + '”';
-  heardTimer = setTimeout(sync, 1050);
-}
-document.addEventListener('change', e => {
-  if (e.target.id !== 'speechLang') return;
-  locale = e.target.value;
-  store.set('mioli.lang', locale);
-  checkLanguage(locale);
-  if (mic) { stop(); toggleMic(); }
-  e.target.blur();
-});
+const caption = booth.firstElementChild;
+let hide;
 function sync() {
-  const play = document.querySelector('[data-play-voice]');
-  if (play) {
-    play.disabled = !Recognition || (!!mic && !listening);
-    play.textContent = !Recognition ? 'Voice unavailable' : mic && !listening ? 'Connecting mic…' : 'Play with voice';
-  }
-  micMix(!!mic);
-  const selector = document.getElementById('speechLang');
-  if (selector) selector.value = locale;
-  live.hidden = !mic;
-  live.textContent = listening ? '● Mic on' : 'Connecting…';
   for (const b of document.querySelectorAll('[data-voice]')) {
-    const voice = b.dataset.voice === 'mic', active = voice ? !!mic : enabled;
-    b.textContent = voice ? (!Recognition ? 'Mic unavailable' : mic ? 'Mic on' : 'Mic off') : enabled ? 'Commentary on' : 'Commentary off';
-    b.disabled = voice && !Recognition;
-    b.classList.toggle('on', active);
-    b.setAttribute('aria-pressed', String(active));
+    b.textContent = enabled ? 'Commentary on' : 'Commentary off';
+    b.classList.toggle('on', enabled);
+    b.setAttribute('aria-pressed', String(enabled));
   }
 }
 export function voiceControls() {
   queueMicrotask(sync);
-  return '<div class="quality voice"><span>Audio</span><button class="seg" data-voice="mic">Mic off</button><button class="seg" data-voice="cast">Commentary</button><button class="seg" data-preview>Hear voice</button></div>' +
-    '<label class="speechLang">Voice recognition <select id="speechLang"><option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="en-AU">English (Australia)</option></select></label>' +
-    '<p class="note">Say “move left”, “go right”, “middle”, “up” or “down”. You can also say “start”, “left”, “right”, “jump”, “duck”, “pause” or “resume”. Say “restart” after a crash. V toggles the mic, B toggles commentary. Voice moves P1 in a race. Use headphones. Your browser may send speech online for recognition.</p>';
-}
-function stop(message) {
-  clearTimeout(timer);
-  const old = mic;
-  mic = null; listening = false;
-  old?.abort();
-  sync();
-  if (message) toast(message, 3500);
-}
-function command(word, previous) {
-  if (word === 'start' && game.state === 'menu') {
-    game.mode = 'keyboard';
-    return startRun();
-  }
-  if (word === 'pause' && game.state === 'playing' || word === 'resume' && game.state === 'paused') return togglePause();
-  if (word === 'restart' && game.state === 'over' || word === 'start' && game.state === 'ready') return startRun();
-  if (game.state !== 'playing') return;
-  const r = runners[0];
-  if (word === 'left' || word === 'right' || word === 'center') {
-    if (!['left','right','center'].includes(previous)) laneOrigin = r.wantLane;
-    const target = word === 'center' ? 1 : laneOrigin + (word === 'left' ? -1 : 1);
-    setLane(r, Math.max(0, Math.min(2, target)));
-    r.voiceGlide = .24;
-  }
-  else if (word === 'jump') jump(r);
-  else if (word === 'duck' || word === 'roll') roll(r);
-  else return;
-
-}
-function launchVoice() {
-  if (game.state !== 'menu') return;
-  game.mode = 'voice';
-  startRun();
-  toast('Say left, right, jump or duck · V turns off the mic', 3500);
-}
-function toggleMic(launch = false) {
-  if (mic) return stop();
-  if (!Recognition) return toast('Voice recognition unavailable in this browser.');
-  const rec = mic = new Recognition();
-  rec.lang = locale; rec.maxAlternatives = 4; rec.continuous = true; rec.interimResults = true;
-  retries = 0;
-  // Use installed on-device recognition when the browser confirms availability.
-  // No download or wait on the critical path.
-  let started = 0, receive, localFailed = false;
-  function configure() {
-    if (rec.processLocally && 'phrases' in rec && window.SpeechRecognitionPhrase) {
-      try {
-        rec.phrases = [...hints, 'up','down','middle','roll'].map(w => new SpeechRecognitionPhrase(w, 5));
-      } catch { /* Some recognizers only accept plain transcripts. */ }
-    }
-  }
-  function begin() {
-    if (mic !== rec) return;
-    receive = commandStream(command, heard); started = performance.now();
-    try { rec.start(); } catch { stop('Could not start the microphone.'); }
-  }
-  rec.onstart = () => {
-    if (mic !== rec) return;
-    listening = true; sync();
-    if (launch) { launch = false; launchVoice(); }
-  };
-  rec.onresult = e => {
-    if (mic !== rec) return;
-    retries = 0;
-    receive(e);
-  };
-  rec.onspeechstart = () => {
-    if (mic === rec) { clearTimeout(heardTimer); live.textContent = '● Listening…'; }
-  };
-  rec.onspeechend = () => { if (mic === rec) heardTimer = setTimeout(sync, 900); };
-  rec.onerror = e => {
-    if (mic !== rec) return;
-    if (e.error === 'phrases-not-supported') { rec.phrases = []; return; }
-    if (rec.processLocally && !localFailed && ['language-not-supported','service-not-allowed'].includes(e.error)) {
-      localFailed = true; rec.processLocally = false; return;
-    }
-    if (e.error === 'network' && retries < 2) { retries++; started = performance.now(); return; }
-    if (mic === rec && !['no-speech','aborted'].includes(e.error)) stop('Mic stopped · ' + e.error + '. Check browser permissions or connection.');
-  };
-  rec.onend = () => {
-    if (mic !== rec) return;
-    listening = false; sync();
-    retries = performance.now() - started < 1500 ? retries + 1 : 0;
-    if (retries > 2) return stop('Mic disconnected. Press V to retry.');
-    timer = setTimeout(begin, retries ? 220 * retries : 35);
-  };
-  sync();
-  if (localLanguages.has(locale)) rec.processLocally = true;
-  configure();
-  begin();
+  return '<div class="quality voice"><span>Audio</span><button class="seg" data-voice="cast">Commentary</button><button class="seg" data-preview>Hear voice</button></div>' +
+    '<p class="note">B toggles commentary.</p>';
 }
 let ticket = 0, speech, watchdog;
 function silence() {
@@ -178,33 +47,24 @@ function preview() {
   announce('preview', performance.now());
 }
 document.addEventListener('click', e => {
-  if (e.target.closest('[data-play-voice]')) {
-    unlockAudio();
-    if (enabled) ['go','finish','clear','under','roof'].forEach(loadLine);
-    if (listening) launchVoice();
-    else if (!mic) toggleMic(true);
-    return;
-  }
   if (e.target.closest('[data-preview]')) preview();
   if (e.target.closest('[data-action], [data-voice]')) {
     unlockAudio();
     if (enabled) ['go','finish','clear','under','roof'].forEach(loadLine);
   }
 });
-live.onclick = () => stop();
 document.addEventListener('click', e => {
   const control = e.target.closest('[data-voice]');
   if (!control) return;
-  control.dataset.voice === 'mic' ? toggleMic() : toggleCast();
+  toggleCast();
   control.blur();
 });
 document.addEventListener('keydown', e => {
   if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-  if (e.code === 'KeyV') toggleMic();
   if (e.code === 'KeyB') toggleCast();
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { stop(); silence(); } });
-window.addEventListener('pagehide', () => { stop(); silence(); generation?.abort(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) silence(); });
+window.addEventListener('pagehide', () => { silence(); generation?.abort(); });
 
 // Prepare short calls in advance. Game events always choose the line synchronously.
 const calls = {
@@ -325,7 +185,7 @@ export function updateVoice(now, best) {
   const event = fresh ? 'go' : game.score > record ? 'best' :
     game.ai.label !== difficulty && game.ai.label !== 'BEGINNER' ? 'pace' :
     boost && !power ? 'power' : solo && count > coins ? 'coins' : metres > distance ? 'distance' :
-    roof && !wasRoof && !mic ? 'roof' : passed ? (passed.type === 'gate' ? 'under' : 'clear') : '';
+    roof && !wasRoof ? 'roof' : passed ? (passed.type === 'gate' ? 'under' : 'clear') : '';
   distance = metres; coins = count; power = boost; difficulty = game.ai.label; wasRoof = roof;
   if (event === 'best') record = Infinity;
   if (event && queued?.event !== 'best') queued = {event, time:now};

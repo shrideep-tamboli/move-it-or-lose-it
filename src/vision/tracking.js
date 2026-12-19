@@ -14,6 +14,7 @@ export const people = Array.from({ length: PLAYER_COUNT }, (_, i) => ({
   base: null,          // calibrated standing position (set by calibration.js)
   calib: [], stable: false, candidate: null,
   lane: 1, dx: 0, rise: 0,
+  prev: null, vx: 0, vRise: 0,   // last smoothed reading + body speed (shoulder-widths per second)
   jumpArmed: true, duck: false, ignoreDuckUntil: 0, ignoreJumpUntil: 0, jumpFlashUntil: 0,
   handsSince: 0,
   pauseSince: 0, pauseArmed: true,
@@ -91,7 +92,7 @@ export function assignPeople(landmarkLists) {
 export function updatePeople(assigned, now) {
   for (const p of people) {
     const d = assigned[p.i];
-    if (!d) { p.present = false; p.lm = null; continue; }
+    if (!d) { p.present = false; p.lm = null; p.prev = null; continue; }
     if (!p.present) p.seenSince = now;
     p.present = true;
     p.lastSeen = now;
@@ -102,5 +103,15 @@ export function updatePeople(assigned, now) {
       p.s.y += (d.raw.y - p.s.y) * 0.65;
       p.s.w += (d.raw.w - p.s.w) * 0.2;
     }
+
+    // Body speed from the smoothed position, used by gestures.js to react while a move is
+    // still under way. Measured from the smoothed point so camera jitter can't fake a move.
+    const w = Math.max(0.05, p.s.w), prev = p.prev;
+    if (prev && now > prev.t) {
+      const dt = (now - prev.t) / 1000, k = Math.min(1, dt * 15);
+      p.vx += ((p.s.x - prev.x) / w / dt - p.vx) * k;
+      p.vRise += ((prev.y - p.s.y) / w / dt - p.vRise) * k;
+    } else { p.vx = 0; p.vRise = 0; }
+    p.prev = { x: p.s.x, y: p.s.y, t: now };
   }
 }

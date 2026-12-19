@@ -3,26 +3,38 @@
 import { settings } from '../config.js';
 import { controlsActive } from '../game/state.js';
 import { setLane, jump, startDuck } from '../game/runner.js';
+import { rideBoard } from '../game/game.js';
+import { game } from '../game/state.js';
 import { LM } from './poseModel.js';
 import { camInfo } from './tracking.js';
+
+// Look a little ahead along a fast, deliberate motion (capped), so an action fires while you are
+// still moving instead of only after you have fully arrived. Slow drift (below MIN_SPEED) is ignored.
+const LEAD = 0.1;        // seconds of look-ahead
+const MIN_SPEED = 1.6;   // shoulder-widths per second
+const ahead = (v, cap) => Math.abs(v) <= MIN_SPEED ? 0
+  : Math.max(-cap, Math.min(cap, (v - Math.sign(v) * MIN_SPEED) * LEAD));
 
 export function readGestures(p, r, now) {
   const b = p.base, s = p.s;
   p.dx = (s.x - b.x) / b.w;     // how far you've stepped sideways (+ = right)
   p.rise = (b.y - s.y) / b.w;   // how far your shoulders went up (+ = up, − = down)
+  const dx = p.dx + ahead(p.vx || 0, 0.2);
+  const rise = p.rise + ahead(p.vRise || 0, settings.jumpT * 0.5);
+  const dropAhead = -p.rise + ahead(-(p.vRise || 0), settings.duckT * 0.3);
 
   // ---- LANES: where you stand is your lane. ----
   // Hysteresis (h): you must step a bit further to change lane than to stay in it, so it doesn't flicker
   // when you stand right on the boundary.
   const T = settings.laneT, h = 0.1;
   let lane = p.lane;
-  if (p.dx > T + h) lane = 2;
-  else if (p.dx < -(T + h)) lane = 0;
-  else if (Math.abs(p.dx) < T - h) lane = 1;
+  if (dx > T + h) lane = 2;
+  else if (dx < -(T + h)) lane = 0;
+  else if (Math.abs(dx) < T - h) lane = 1;
   if (lane !== p.lane) { p.lane = lane; setLane(r, lane); }
 
   // ---- JUMP: shoulders rise above the threshold. Fires once, then must come back down to "re-arm". ----
-  if (p.jumpArmed && p.rise > settings.jumpT && now > p.ignoreJumpUntil && !p.duck) {
+  if (p.jumpArmed && rise > settings.jumpT && now > p.ignoreJumpUntil && !p.duck) {
     p.jumpArmed = false;
     p.ignoreDuckUntil = now + 650;     // your knees bend when you land — don't mistake that for a duck
     p.jumpFlashUntil = now + 350;
@@ -33,7 +45,7 @@ export function readGestures(p, r, now) {
 
   // ---- DUCK: shoulders drop below the threshold. Rolls for as long as you stay down. ----
   const drop = -p.rise;
-  if (!p.duck && drop > settings.duckT && now > p.ignoreDuckUntil) {
+  if (!p.duck && dropAhead > settings.duckT && now > p.ignoreDuckUntil) {
     p.duck = true;
     startDuck(r);
   } else if (p.duck && drop < settings.duckT * 0.6) {
@@ -42,11 +54,33 @@ export function readGestures(p, r, now) {
   }
   r.poseDuck = p.duck && controlsActive();
 
+  // ---- HOVERBOARD: raise a hand above your head and hold it there for about half a second. ----
+  // The hand must come down again before it can fire a second time, and raised hands from the
+  // "hands up to start" gesture don't count until they have been lowered once during the run.
+  const up = !!p.lm && handRaised(p.lm);
+  if (!up || game.state !== 'playing') {
+    p.boardSince = 0;
+    p.boardArmed = !up;
+  } else if (p.boardArmed) {
+    p.boardSince ||= now;
+    if (now - p.boardSince >= 450) {
+      p.boardArmed = false;
+      p.boardFlashUntil = now + 700;
+      rideBoard(r);
+    }
+  }
+
   // ---- Slowly follow small posture changes while standing normally (e.g. shifting your weight). ----
   if (!p.duck && p.jumpArmed && Math.abs(p.rise) < settings.jumpT * 0.35) {
     b.y += (s.y - b.y) * 0.01;
     b.w += (s.w - b.w) * 0.004;
   }
+}
+
+// Either wrist clearly above the nose (used for the hoverboard).
+export function handRaised(lm) {
+  const nose = lm[LM.NOSE];
+  return [lm[LM.L_WRIST], lm[LM.R_WRIST]].some(w => (w.visibility ?? 1) > 0.5 && w.y < nose.y - 0.06 && w.y > -0.05);
 }
 
 // Both wrists above the nose = "hands up" (used to start the game without touching the keyboard).

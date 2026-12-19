@@ -4,9 +4,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { CHARACTERS } from '../config.js';
 import { addEyes, EYE_SPOTS } from './eyes.js';
 import { painterlyMaterial, paintSkin } from './painterly.js';
+import { rigRunner } from './rig.js';
 
 export const assets = { characters: {}, kit: {}, portraits: {}, icons: {} };
 
@@ -87,6 +89,7 @@ function prepareCharacter(group, name) {
   group.traverse((o) => {
     if (!o.isMesh || o.material.map) return;   // the eye decals keep their own material
     const isSkin = skins.includes(o);
+    o.userData.skin = isSkin;   // rig.js keeps skin parts (hands) out of the leg weights
     // separate eye-socket parts (Zip) take the head's skin colour so only the painted eye shows
     if (o.material.name?.startsWith('eye_') && head) o.material = head.material;
     o.material = painterlyMaterial(o.material, { skin: isSkin || o.material === head?.material });
@@ -104,6 +107,7 @@ function prepareCharacter(group, name) {
   box.setFromObject(holder);
   const c = box.getCenter(new THREE.Vector3());
   group.position.set(-c.x, -box.min.y, -c.z);
+  rigRunner(holder);   // leg, spine and arm bones so the body can run (world/rig.js)
   return holder;
 }
 
@@ -145,7 +149,8 @@ export function kitClone(name, { height, width, length } = {}) {
 }
 
 export function characterClone(name) {
-  return (assets.characters[name] || Object.values(assets.characters)[0]).clone();
+  // SkeletonUtils.clone gives each copy its own leg bones, so two runners can stride independently.
+  return cloneSkinned(assets.characters[name] || Object.values(assets.characters)[0]);
 }
 
 export async function loadAssets(onProgress = () => {}) {
@@ -178,7 +183,7 @@ function makePortraits() {
   const rim = new THREE.DirectionalLight(0x9fc8ff, 2.0); rim.position.set(-2, 1.5, -2); scene.add(rim);
   const cam = new THREE.PerspectiveCamera(26, W / H, 0.1, 20);
   for (const [name, tpl] of Object.entries(assets.characters)) {
-    const c = tpl.clone();
+    const c = cloneSkinned(tpl);
     c.rotation.y = Math.PI * 0.88;            // turned to face the camera, slightly to one side
     scene.add(c);
     cam.position.set(0, 1.42, 2.3);

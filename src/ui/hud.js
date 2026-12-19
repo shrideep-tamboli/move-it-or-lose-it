@@ -4,7 +4,7 @@ import { game } from '../game/state.js';
 import { runners } from '../game/runner.js';
 import { records } from '../game/game.js';
 import { people } from '../vision/tracking.js';
-import { POWERUPS } from '../config.js';
+import { POWERUPS, BOARD_STASH } from '../config.js';
 import { assets } from '../world/assets.js';
 import { $ } from '../utils.js';
 
@@ -18,13 +18,19 @@ function updatePowers(r) {
   const box = $('powers' + r.i);
   if (!box) return;
   const active = Object.keys(POWERUPS).filter(k => r.power[k] > 0 && !r.crashed);
-  const key = active.join(',');
+  // Hoverboards carried for later: shown while racing, with how to ride one.
+  const racing = game.state === 'countdown' || game.state === 'playing';
+  const stash = racing && !r.crashed ? r.boards : -1;
+  const key = active.join(',') + '|' + stash;
   if (box.dataset.key !== key) {
     box.dataset.key = key;
-    box.innerHTML = active.map(k => `<div class="pw" data-k="${k}"><img src="${assets.icons[k] || ''}" alt=""><div><small>${POWERUPS[k].label}</small><div class="pwbar"><i></i></div></div></div>`).join('');
+    const hint = game.mode === 'camera' ? 'raise a hand' : (r.i && PLAYER_COUNT === 2 ? 'press Shift' : 'press E');
+    box.innerHTML = (stash >= 0 ? `<div class="pw stash${stash ? '' : ' empty'}"><img src="${assets.icons.board || ''}" alt=""><div><small>Hoverboards ×${stash}</small><em>${stash ? hint + ' to ride' : 'next one every ' + BOARD_STASH.every + ' m'}</em></div></div>` : '') +
+      active.map(k => `<div class="pw" data-k="${k}"><img src="${assets.icons[k] || ''}" alt=""><div><small>${POWERUPS[k].label}</small><div class="pwbar"><i></i></div></div></div>`).join('');
   }
   for (const el of box.children) {
     const k = el.dataset.k;
+    if (!k) continue;
     el.querySelector('i').style.width = (100 * r.power[k] / POWERUPS[k].time).toFixed(1) + '%';
     el.classList.toggle('ending', r.power[k] < 2);
   }
@@ -47,7 +53,7 @@ export function updateChips(now) {
     const tracking = p.base && p.present;
     for (const chip of box.children) {
       const k = chip.dataset.chip;
-      const on = tracking && (k === 'jump' ? now < p.jumpFlashUntil : k === 'duck' ? p.duck : Number(k) === p.lane);
+      const on = tracking && (k === 'jump' ? now < p.jumpFlashUntil : k === 'duck' ? p.duck : k === 'board' ? now < (p.boardFlashUntil || 0) : Number(k) === p.lane);
       chip.classList.toggle('on', !!on);
       chip.classList.toggle('gone', game.mode === 'camera' && !!p.base && !p.present);
     }

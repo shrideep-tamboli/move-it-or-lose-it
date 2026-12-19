@@ -5,7 +5,7 @@ import { runners, moveLane, jump, roll, changeCharacter } from '../game/runner.j
 import { saveCharacters } from '../config.js';
 import * as screens from './screens.js';
 import { setQuality } from '../world/post.js';
-import { startRun, startCountdown, togglePause, primaryAction, resetWins, resetRun } from '../game/game.js';
+import { startRun, startCountdown, togglePause, primaryAction, resetWins, resetRun, rideBoard } from '../game/game.js';
 import { startCamera, beginCalibration, visionReady } from '../vision/vision.js';
 import { unlockAudio, musicEnabled, setMusicEnabled } from '../audio.js';
 import { toast } from './dom.js';
@@ -13,12 +13,12 @@ import { toast } from './dom.js';
 // key → [player index, action]. In 1-player mode both key sets control the one runner.
 const P2 = PLAYER_COUNT === 2 ? 1 : 0;
 const KEYS = {
-  a: [0, 'left'], d: [0, 'right'], w: [0, 'jump'], s: [0, 'roll'],
-  ArrowLeft: [P2, 'left'], ArrowRight: [P2, 'right'], ArrowUp: [P2, 'jump'], ArrowDown: [P2, 'roll'],
+  a: [0, 'left'], d: [0, 'right'], w: [0, 'jump'], s: [0, 'roll'], e: [0, 'board'],
+  ArrowLeft: [P2, 'left'], ArrowRight: [P2, 'right'], ArrowUp: [P2, 'jump'], ArrowDown: [P2, 'roll'], Shift: [P2, 'board'],
 };
 const KEY_HELP = PLAYER_COUNT === 2
-  ? 'P1: A D W S  ·  P2: ← → ↑ ↓  ·  P pause'
-  : '← → switch lanes · ↑ / Space jump · ↓ roll · P pause';
+  ? 'P1: A D W S, E board  ·  P2: ← → ↑ ↓, Shift board  ·  P pause'
+  : '← → switch lanes · ↑ / Space jump · ↓ roll · E hoverboard · P pause';
 
 function recalibrate() {
   if (game.mode === 'camera' && visionReady()) beginCalibration();
@@ -63,6 +63,7 @@ export function setupInput() {
       if (action === 'left') moveLane(r, -1);
       else if (action === 'right') moveLane(r, 1);
       else if (action === 'jump') jump(r);
+      else if (action === 'board') rideBoard(r);
       else roll(r);
     } else if (k === ' ' || k === 'Enter') primaryAction();
     else if (k === 'p' || k === 'Escape') togglePause();

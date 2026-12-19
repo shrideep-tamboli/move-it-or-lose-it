@@ -1,7 +1,7 @@
 // The game flow: starting a run, the countdown, moving the world, detecting crashes and ending the game.
-import { START_SPEED, MAX_SPEED, ACCEL, PLAYER_COUNT } from '../config.js';
+import { START_SPEED, MAX_SPEED, ACCEL, PLAYER_COUNT, BOARD_STASH, NAMES } from '../config.js';
 import { game } from './state.js';
-import { runners, resetRunner, updateRunner, jump } from './runner.js';
+import { runners, resetRunner, updateRunner, jump, useBoard } from './runner.js';
 import { course, resetCourse, spawn, cleanup, moveTrains } from './course.js';
 import { hitObstacle, absorbHit, collectCoins, collectPowers } from './collisions.js';
 import { fx } from '../world/effects.js';
@@ -51,6 +51,15 @@ export function startCountdown() {
   game.state = 'countdown';
   game.countdown = 3;
   game.lastCount = 4;
+}
+
+// Hoverboard request from a gesture or key, with a short note when it can't happen.
+export function rideBoard(r) {
+  const why = useBoard(r);
+  const who = PLAYER_COUNT === 2 ? NAMES[r.i] + ' · ' : '';
+  if (!why) toast(`${who}Hoverboard! It takes one hit`);
+  else if (why === 'none left') toast(`${who}No hoverboards left · one more every ${BOARD_STASH.every} m`);
+  return !why;
 }
 
 export function togglePause() {
@@ -162,6 +171,14 @@ export function update(dt, now) {
     game.d += dz;
     game.dz = dz;
     if (runners[0].power.star > 0) game.bonus += dz;   // the star doubles distance points too (1 player)
+    for (const r of runners) {                          // earn a hoverboard every few hundred metres
+      if (r.crashed || game.d < r.nextBoardAt) continue;
+      r.nextBoardAt += BOARD_STASH.every;
+      if (r.boards < BOARD_STASH.max) {
+        r.boards++;
+        toast(`${PLAYER_COUNT === 2 ? NAMES[r.i] + ' · ' : ''}+1 hoverboard · raise a hand to ride it`);
+      }
+    }
     scrollWorld(dz, dt);
     moveTrains(dt);
     spawn();

@@ -12,9 +12,11 @@ Everything runs in the browser. There is no backend: the pose model runs on your
 
 ## What's new
 
-- **Faster voice controls** use partial speech results as they arrive. Select your English region in the menu or pause screen. Say “left”, “right”, “middle”, “up” or “down”. Short phrases like “go left” and “jump now” also work. The microphone badge shows what was recognized. The game prefers installed local speech recognition when the browser reports it available. Online recognition can introduce a delay.
+- **Faster body tracking**: the camera asks for 60 fps, and quick, deliberate moves (side-steps, hops, squats) trigger while you are still moving rather than after you finish. Voice commands have been removed; race commentary stays. The camera preview shows camera fps, pose-model time and game fps.
+- **Full-body running**: each runner gets a skeleton fitted to its model at load time (hips, knees, ankles, spine, shoulders, elbows). Legs stride with knee drive and flat-footed landings, bent arms pump opposite the legs, and the shoulders twist against the hips.
+- **Hoverboards on demand**: you carry one hoverboard at the start of each run and earn another every 500 m (up to three). Raise one hand above your head for half a second (or press E; P2 presses Shift) to ride one. It takes one hit for you. Board pickups still work as before.
+- **Pause gesture**: in camera mode, cross your arms over your chest with each hand near the opposite shoulder and hold for one second. Do it again to resume.
 
-- **Voice controls** are opt-in. Select Play with voice beside Play with keyboard in solo mode. Allow microphone access and wait for the countdown. You can also toggle the mic with V. Allow microphone access and speak short English commands. Say “start” on the menu for keyboard plus voice, or choose the camera button for body tracking. Say “left”, “right”, “jump”, “duck”, “roll”, “pause”, “resume” or “restart” after the race ends (restart only). In duo, movement controls P1. Switching tabs stops the mic. Recognition depends on browser support and may use an online speech service. Use headphones to avoid feedback.
 - **Race commentary** uses B or the Commentary button. Select Hear voice to preview audio. Captions accompany speech. Bundled voice clips play through the game audio engine when generated speech is unavailable. Music softens during calls. When served on localhost or 127.0.0.1, the game asks local Ollama for short variations on event lines using llama3.2:3b. It sends sample lines only. Built-in calls cover startup and unavailable models. Music has its own switch.
 
 - **Live difficulty director** adjusts speed during play based on clean passes and crashes. It estimates response timing and uses it to space upcoming rows.
@@ -35,7 +37,7 @@ Models: `assets/characters.glb` and `assets/kit.glb` were made from the two Trip
 
 ## Run it
 
-**Mac** — Extract the ZIP and double-click `Start Move It or Lose It.command`. The launcher uses Python 3 and opens your default browser. Keep Terminal open while playing. Press Control+C in Terminal to stop. If the launcher is unavailable, open Terminal in the extracted folder and use the Python command below. Allow camera or microphone access for the modes you choose. Voice support varies by browser.
+**Mac** — Extract the ZIP and double-click `Start Move It or Lose It.command`. The launcher uses Python 3 and opens your default browser. Keep Terminal open while playing. Press Control+C in Terminal to stop. If the launcher is unavailable, open Terminal in the extracted folder and use the Python command below. Allow camera access when the browser asks.
 
 
 Browsers only allow the camera on `http://localhost` (or https), and the 3D models can't load from a double-clicked file, so serve the folder:
@@ -63,6 +65,7 @@ body-rush/
     ├── config.js         every tuning number (lanes, speed, gravity, sensitivity)
     ├── utils.js          small helpers
     ├── audio.js          synthesised sound effects
+    ├── voice.js          race commentary (spoken calls + captions)
     ├── world/            3D graphics (Three.js)
     │   ├── assets.js         loads the .glb models, prepares characters, portraits and icons
     │   ├── painterly.js      Arcane-style character shading and painted skin
@@ -73,6 +76,7 @@ body-rush/
     │   ├── textures.js       textures painted in code (track, trains, signs)
     │   ├── environment.js    track + buildings, and scrolling them
     │   ├── meshes.js         3D models of obstacles and coins
+    │   ├── rig.js            leg bones fitted to each runner so the legs can run
     │   ├── runnerModel.js    the runner character + its animation
     │   └── view.js           syncs 3D objects and cameras with the game state
     ├── game/             game rules (no camera; course.js also places the obstacle models)
@@ -87,7 +91,7 @@ body-rush/
     │   ├── tracking.js       shoulders → position, smoothing, who is P1/P2
     │   ├── calibration.js    learning your normal standing position
     │   ├── gestures.js       position → lane / jump / duck  ← the key idea
-    │   └── vision.js         runs the tracking steps every frame
+    │   └── vision.js         runs the tracking steps every frame + the camera fps readout
     └── ui/               HTML on top of the game
         ├── dom.js            cards, toasts, big countdown text
         ├── screens.js        menu, calibration, ready, game-over cards

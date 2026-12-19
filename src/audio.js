@@ -11,8 +11,6 @@ export function setMusicEnabled(on) {
 }
 
 // Long electric piano chords over a soft bass and a filtered drum groove.
-let micActive = false;
-export function micMix(active) { micActive = active; }
 let ducked = false, lastGain = -1, air;
 const chords = [[38,53,57,60,64],[34,53,57,62,65],[41,53,57,60,67],[36,52,55,60,62]];
 export function duckMusic(on) { ducked = on; }
@@ -24,7 +22,7 @@ export function updateMusic(playing, intensity = 0) {
     const data = air.getChannelData(0);
     for (let i=0; i<data.length; i++) data[i] = Math.random()*2-1;
   }
-  const now = actx.currentTime, target = playing && musicOn ? (ducked ? .065 : micActive ? .105 : .24) : 0;
+  const now = actx.currentTime, target = playing && musicOn ? (ducked ? .065 : .24) : 0;
   if (target !== lastGain) {
     musicBus.gain.setTargetAtTime(target, now, .06);
     lastGain = target;

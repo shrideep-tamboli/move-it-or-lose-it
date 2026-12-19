@@ -6,7 +6,8 @@ export async function startWebcam(video, { width, height }) {
     throw new Error('this browser does not expose the camera here (open the game via http://localhost)');
   }
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: { ideal: width }, height: { ideal: height }, facingMode: 'user' },
+    // Ask for a high frame rate: each camera frame is a chance to notice a move sooner.
+    video: { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: 60 }, facingMode: 'user' },
     audio: false,
   });
   video.srcObject = stream;
