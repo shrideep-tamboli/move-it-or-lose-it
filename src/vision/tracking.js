@@ -58,6 +58,7 @@ const GAP = 500;           // ms without a match before "coming back" rules appl
 const MIN_LOOK = 0.5;      // minimum clothing-colour similarity to the locked person
 export const others = [];      // detections not assigned to any player (drawn faintly in the preview)
 export const detections = [];  // every detection in the latest frame (for click-to-lock)
+export const pick = { next: 0 }; // 2 players: which player the next click in the preview locks (0 = P1)
 
 function matchCost(p, d, now) {
   const recent = p.raw && p.present && now - p.lastSeen < GAP;

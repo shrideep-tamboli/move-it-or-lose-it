@@ -6,7 +6,7 @@ import { runners } from '../game/runner.js';
 import { resetRun, startRun, togglePause } from '../game/game.js';
 import { startWebcam } from './webcam.js';
 import { loadPoseModel, detectPoses, poseTiming } from './poseModel.js';
-import { people, camInfo, assignPeople, updatePeople, detections, lockOnto, rememberLook } from './tracking.js';
+import { people, camInfo, assignPeople, updatePeople, detections, lockOnto, rememberLook, pick } from './tracking.js';
 import { grabFrame } from './appearance.js';
 import { resetCalibration, calibrationStep, tryFinishCalibration } from './calibration.js';
 import { readGestures, handsRaised, pauseGesture } from './gestures.js';
@@ -111,20 +111,29 @@ function updateReadout(now, newFrame) {
 }
 
 // Click a person in the camera preview to lock on to them (then they recalibrate).
-// 1 player: always the player. 2 players: left half of the preview = P1, right half = P2.
-$('camwrap').title = 'Click a person to lock on to them';
+// 1 player: always the player. 2 players: the first click picks P1, the next one P2, then P1 again…
+// The preview shows who the next click will pick.
+$('camwrap').title = PLAYER_COUNT === 2 ? 'Click P1, then P2, to lock on to them' : 'Click a person to lock on to them';
 $('camwrap').addEventListener('click', (e) => {
   if (!ready || game.mode !== 'camera') return;
   const box = e.currentTarget.getBoundingClientRect();
   const x = 1 - (e.clientX - box.left) / box.width;   // the preview is mirrored
   const y = (e.clientY - box.top) / box.height;
-  const hit = personAt(x, y);
-  if (!hit) { toast('No one there · click on a person in the camera view'); return; }
-  const i = PLAYER_COUNT === 1 ? 0 : hit.raw.x < camInfo.aspect / 2 ? 0 : 1;
-  lockOnto(hit, i, performance.now());
-  beginCalibration();
-  toast(`${PLAYER_COUNT === 2 ? NAMES[i] + ' · ' : ''}Locked on · stand still for a moment`, 2500);
+  lockAt(x, y);
 });
+// Lock the next player on to the person at (x, y) in normalised, un-mirrored image coordinates.
+export function lockAt(x, y) {
+  const hit = personAt(x, y);
+  if (!hit) { toast('No one there · click on a person in the camera view'); return -1; }
+  const i = PLAYER_COUNT === 1 ? 0 : pick.next;
+  lockOnto(hit, i, performance.now());
+  pick.next = PLAYER_COUNT === 2 ? 1 - i : 0;
+  if (ready) beginCalibration();
+  toast(PLAYER_COUNT === 2
+    ? (i === 0 ? 'P1 locked · now click P2' : 'P2 locked · both players stand still')
+    : 'Locked on · stand still for a moment', 2500);
+  return i;
+}
 
 // The detected person under a point (normalised, un-mirrored image coordinates), or the nearest one.
 function personAt(x, y) {

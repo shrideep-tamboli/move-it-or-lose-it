@@ -3,7 +3,7 @@ import { PLAYER_COUNT } from '../config.js';
 import { game } from '../game/state.js';
 import { runners } from '../game/runner.js';
 import { records } from '../game/game.js';
-import { people, others } from '../vision/tracking.js';
+import { people, others, pick } from '../vision/tracking.js';
 import { POWERUPS, BOARD_STASH } from '../config.js';
 import { assets } from '../world/assets.js';
 import { $ } from '../utils.js';
@@ -36,7 +36,11 @@ function updatePowers(r) {
   }
 }
 
+// Camera setup screens in 2-player mode bring the preview to the front (it would sit behind the card).
+const SETUP = ['calibrating', 'ready', 'lost'];
+
 export function updateHud() {
+  document.body.classList.toggle('cam-setup', game.mode === 'camera' && SETUP.includes(game.state));
   for (const r of runners) updatePowers(r);
   setText('score', game.score);
   setText('best', Math.max(records.best, game.score));
@@ -60,6 +64,12 @@ export function updateChips(now) {
   }
   const tag = $('camtag');
   if (!tag) return;
+  if (PLAYER_COUNT === 2) {   // "Click P1" / "Click P2": who the next click in the preview will lock on to
+    let hint = $('pickhint');
+    if (!hint) { hint = document.createElement('div'); hint.id = 'pickhint'; tag.parentNode.append(hint); }
+    const label = `Click ${pick.next ? 'P2' : 'P1'} to lock`;
+    if (hint.textContent !== label) { hint.textContent = label; hint.className = pick.next ? 'p2' : 'p1'; }
+  }
   const ignored = others.length ? ` · ${others.length} other${others.length > 1 ? 's' : ''} ignored` : '';
   if (PLAYER_COUNT === 2) tag.textContent = `${people.filter(p => p.present).length} of 2 players detected${ignored}`;
   else tag.textContent = (!people[0].present ? (people[0].base ? 'waiting for you' : 'no person detected') : people[0].base ? 'locked on you' : 'calibrating') + ignored;

@@ -253,3 +253,13 @@ body:not(.duo) .actions a { grid-column:1/-1; }
 #holdbar.on { opacity: 1; }
 #holdbar div { height: 8px; margin-top: 8px; border-radius: 4px; background: #ffffff26; overflow: hidden; }
 #holdbar i { display: block; height: 100%; width: 0; background: var(--accent, #ffc531); }
+/* 2 players, camera setup (calibrating / ready / lost): the preview comes to the front and grows so
+   players can be seen and clicked; the message card moves to the bottom of the screen. */
+body.duo.cam-setup #center { z-index: 11; width: min(520px, 60vw); }
+body.duo.cam-setup #center #dist, body.duo.cam-setup #center #settings { display: none; }
+body.duo.cam-setup #overlay { align-items: flex-end; padding: 0 0 16px; }
+body.duo.cam-setup .card { max-height: calc(100vh - min(520px, 60vw) * 0.75 - 56px); }
+#pickhint { position: absolute; top: 6px; left: 6px; padding: 3px 9px; border-radius: 6px; font: 800 13px/1.4 system-ui, sans-serif; color: #111; display: none; pointer-events: none; }
+#pickhint.p1 { background: var(--p1); }
+#pickhint.p2 { background: var(--p2); }
+body.cam-setup #pickhint { display: block; }

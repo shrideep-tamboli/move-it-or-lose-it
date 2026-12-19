@@ -43,7 +43,7 @@ export function tryFinishCalibration() {
   if (PLAYER_COUNT === 2) {
     // Two players stepping towards each other must not end up in the same spot.
     const a = people[0].candidate, b = people[1].candidate;
-    const gap = (b.x - a.x) / ((a.w + b.w) / 2);
+    const gap = Math.abs(b.x - a.x) / ((a.w + b.w) / 2);   // either player may stand on either side
     const need = 2 * (settings.laneT + 0.1) + 1.6;
     if (gap < need) {
       const warn = $('calibWarn');

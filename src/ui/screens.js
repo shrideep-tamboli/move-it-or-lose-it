@@ -101,10 +101,10 @@ export function calibration() {
     <h2>Calibrating both players</h2>
     <p>Stand <strong>side by side</strong> about 2.5 m back, with space between you to step sideways.
        Shoulders (ideally down to the knees) visible. <strong>Hold still.</strong></p>
-    <p class="note">The game locks on to the two people nearest the camera; anyone else is ignored. Wrong person? Click the right one in the camera preview (left half = P1, right half = P2).</p>
+    <p class="note">The game locks on to the two people nearest the camera; anyone else is ignored. Wrong people? In the camera preview above, <strong>click P1, then P2</strong>.</p>
     <div class="pair">
-      <div><div class="who p1">P1 · left</div><div class="st" id="cst0">Looking…</div><div class="bar p1"><i id="cbar0"></i></div></div>
-      <div><div class="who p2">P2 · right</div><div class="st" id="cst1">Looking…</div><div class="bar p2"><i id="cbar1"></i></div></div>
+      <div><div class="who p1">P1</div><div class="st" id="cst0">Looking…</div><div class="bar p1"><i id="cbar0"></i></div></div>
+      <div><div class="who p2">P2</div><div class="st" id="cst1">Looking…</div><div class="bar p2"><i id="cbar1"></i></div></div>
     </div>
     <p class="note" id="calibWarn"></p>
   ` : `

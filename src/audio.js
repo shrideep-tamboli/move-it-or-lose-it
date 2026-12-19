@@ -1,4 +1,5 @@
 // Tiny synthesised sound effects (no audio files needed).
+import { PLAYER_COUNT } from './config.js';
 
 let actx = null;
 let musicOn = true, nextBeat = 0, step = 0, musicBus = null;
@@ -107,8 +108,36 @@ function tone(f0, f1, dur, type = 'square', vol = 0.06) {
   osc.stop(t + dur + 0.02);
 }
 
+// Coin "ka-ching": two bright bell notes a fourth apart. Coins collected in quick succession climb in
+// pitch (a streak), and in 2-player mode each player's coins come from their own side of the speakers.
+const coinStreak = [0, 0], coinAt = [-9, -9];
+function chime(freq, at, dur, vol, pan) {
+  const out = actx.createGain();
+  out.gain.setValueAtTime(0.0001, at);
+  out.gain.exponentialRampToValueAtTime(vol, at + 0.006);
+  out.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  let dest = actx.destination;
+  if (pan && actx.createStereoPanner) { const p = actx.createStereoPanner(); p.pan.value = pan; p.connect(dest); dest = p; }
+  out.connect(dest);
+  for (const [mult, type, level] of [[1, 'triangle', 1], [2, 'sine', 0.35], [3, 'sine', 0.12]]) {   // bell-like partials
+    const osc = actx.createOscillator(), g = actx.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq * mult, at); g.gain.value = level;
+    osc.connect(g).connect(out); osc.start(at); osc.stop(at + dur + 0.02);
+  }
+}
+function coinSound(i = 0) {
+  if (!actx) return;
+  const k = i ? 1 : 0, t = actx.currentTime;
+  coinStreak[k] = t - coinAt[k] < 0.45 ? Math.min(coinStreak[k] + 1, 10) : 0;
+  coinAt[k] = t;
+  const f = 1046.5 * 2 ** (coinStreak[k] / 12);          // C6, a semitone higher for each coin in a streak
+  const pan = PLAYER_COUNT === 2 ? (k ? 0.65 : -0.65) : 0;
+  chime(f, t, 0.08, 0.075, pan);
+  chime(f * 1.335, t + 0.06, 0.28, 0.075, pan);
+}
+
 export const sfx = {
-  coin: () => tone(420, 310, .085, 'sine', .022),
+  coin: coinSound,
   jump: () => tone(320, 760, 0.16, 'triangle', 0.09),
   roll: () => tone(240, 110, 0.16, 'sawtooth', 0.035),
   crash: () => { tone(220, 40, 0.55, 'sawtooth', 0.12); tone(90, 30, 0.6, 'square', 0.08); },
