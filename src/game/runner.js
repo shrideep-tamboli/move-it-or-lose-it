@@ -7,6 +7,7 @@ import { cameras } from '../world/scene.js';
 import { buildRunnerModel, setCharacter } from '../world/runnerModel.js';
 import { fx } from '../world/effects.js';
 import { sfx } from '../audio.js';
+import { say, laneWhoosh } from '../voices.js';
 import { clamp } from '../utils.js';
 
 const noPowers = () => Object.fromEntries(Object.keys(POWERUPS).map(k => [k, 0]));
@@ -53,11 +54,13 @@ export function roll(r) {                 // keyboard roll: fixed length, also f
   r.rollT = 0.7;
   r.jumpBuffer = 0;
   sfx.roll();
+  say('huh', chosenCharacters[r.i], r.i);
 }
 export function startDuck(r) {            // body-tracking duck: rolls while you stay down (min 0.35 s)
   if (!controlsActive()) return;
   r.rollT = Math.max(r.rollT, 0.35);
   sfx.roll();
+  say('huh', chosenCharacters[r.i], r.i);
 }
 
 export function resetRunner(r, lane = 1) {
@@ -93,7 +96,7 @@ export function updateRunner(r, dt) {
     // Change lane one step at a time — but not into the side of a train (unless you're up on the roofs).
     if (r.wantLane !== r.lane && Math.abs(r.x - LANE_X[r.lane]) < 0.9) {
       const next = r.lane + Math.sign(r.wantLane - r.lane);
-      if (!trainBeside(next, r.y)) r.lane = next;
+      if (!trainBeside(next, r.y)) { laneWhoosh(next - r.lane, r.i); r.lane = next; }
     }
     if (r.jumpBuffer > 0) {
       r.jumpBuffer -= dt;
@@ -104,6 +107,7 @@ export function updateRunner(r, dt) {
         r.flipT = 0;
         r.rollT = 0; r.jumpBuffer = 0;
         sfx.jump();
+        say(superJump ? 'hooo' : 'hoo', chosenCharacters[r.i], r.i);
       }
     }
   }
@@ -119,6 +123,7 @@ export function updateRunner(r, dt) {
   if ((game.state === 'crashed' || game.state === 'over') && !r.crashed && onGround(r)) r.vy = 6;
 
   const wasAir = r.y > r.ground + 0.05;
+  if (wasAir) r.peak = Math.max(r.peak ?? r.y, r.y);   // highest point of this time in the air
   r.ground = groundAt(r.x, r.y);
 
   if (r.jetT > 0 && !r.crashed && game.state === 'playing') {
@@ -134,7 +139,12 @@ export function updateRunner(r, dt) {
     r.y += r.vy * dt;
   }
   if (r.y <= r.ground) {
-    if (wasAir && r.vy < -4) { r.landT = 0.12; fx.land(r.ox + r.x, r.ground, 0.1); }
+    if (wasAir && r.vy < -4) {
+      r.landT = 0.12; fx.land(r.ox + r.x, r.ground, 0.1);
+      // a big drop (off a train roof, or down from a super jump) gets an "oof" and a thud
+      if ((r.peak ?? r.y) - r.ground > 1.6 && !r.crashed) say('oof', chosenCharacters[r.i], r.i);
+    }
+    r.peak = r.ground;
     r.y = r.ground;
     r.vy = Math.max(0, r.vy);
   }

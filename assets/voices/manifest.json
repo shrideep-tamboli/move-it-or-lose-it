@@ -1,0 +1,51 @@
+{
+  "sets": {
+    "male": {
+      "jump": [
+        "male/jump.wav"
+      ],
+      "bigjump": [
+        "male/bigjump.wav"
+      ],
+      "roll": [
+        "male/effort.wav"
+      ],
+      "land": [
+        "male/effort.wav"
+      ]
+    },
+    "female": {
+      "jump": [
+        "female/jump1.wav",
+        "female/jump2.wav",
+        "female/jump3.wav"
+      ],
+      "bigjump": [
+        "female/bigjump1.wav",
+        "female/bigjump2.wav"
+      ],
+      "roll": [
+        "female/roll1.wav",
+        "female/roll2.wav"
+      ],
+      "land": [
+        "female/land1.wav",
+        "female/land2.wav"
+      ],
+      "rates": {
+        "jump": 1,
+        "bigjump": 1,
+        "roll": 1,
+        "land": 1
+      }
+    }
+  },
+  "rates": {
+    "jump": 1,
+    "bigjump": 1.06,
+    "roll": 0.95,
+    "land": 0.84
+  },
+  "whoosh": [],
+  "gain": 0.5
+}

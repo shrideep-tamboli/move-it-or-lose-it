@@ -5,6 +5,7 @@ let actx = null;
 let musicOn = true, nextBeat = 0, step = 0, musicBus = null;
 try { musicOn = localStorage.getItem('mioli.music') !== 'off'; } catch { /* storage unavailable */ }
 export const musicEnabled = () => musicOn;
+export const audioContext = () => actx;   // shared with voices.js
 export function setMusicEnabled(on) {
   musicOn = on;
   try { localStorage.setItem('mioli.music', on ? 'on' : 'off'); } catch { /* storage unavailable */ }

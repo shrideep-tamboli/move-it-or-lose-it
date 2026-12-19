@@ -8,6 +8,7 @@ import { fx } from '../world/effects.js';
 import { scrollWorld } from '../world/environment.js';
 import { people } from '../vision/tracking.js';
 import { sfx, unlockAudio } from '../audio.js';
+import { loadClips } from '../voices.js';
 import { bigText, hideCard } from '../ui/dom.js';
 import * as screens from '../ui/screens.js';
 import { store } from '../utils.js';
@@ -42,6 +43,7 @@ export function resetRun() {
 
 export function startRun() {
   unlockAudio();
+  loadClips();          // recorded character voices (assets/voices), loaded once
   resetRun();
   startCountdown();
 }
