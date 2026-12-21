@@ -5,7 +5,7 @@ import { runners, moveLane, jump, roll, changeCharacter } from '../game/runner.j
 import { saveCharacters } from '../config.js';
 import * as screens from './screens.js';
 import { setQuality } from '../world/post.js';
-import { startRun, startCountdown, togglePause, primaryAction, resetWins, resetRun, rideBoard, setRunMode } from '../game/game.js';
+import { startRun, startCountdown, togglePause, primaryAction, resetWins, resetRun, rideBoard } from '../game/game.js';
 import { names, setName, checkName } from '../progress.js';
 import { fetchBoard } from '../leaderboard.js';
 import { setBotMode } from '../game/game.js';
@@ -64,8 +64,7 @@ const BUTTONS = {
   },
   camera: () => { if (namesReady()) { setBotMode(false); startCamera(); }; },
   keyboard: () => { if (!namesReady()) return; setBotMode(false); game.mode = 'keyboard'; startRun(); toast(KEY_HELP, 4500); },
-  runmode: (btn) => { setRunMode(btn.dataset.m); resetRun(); screens.menu(); },
-  leaderboard: () => openLeaderboard({ duo: PLAYER_COUNT === 2, daily: game.runMode === 'daily', camera: true }),
+  leaderboard: () => openLeaderboard({ duo: PLAYER_COUNT === 2, daily: false, camera: true }),
   lbtab: (btn) => {
     const view = { ...screens.lbState() };
     if (btn.dataset.duo != null) view.duo = btn.dataset.duo === '1';

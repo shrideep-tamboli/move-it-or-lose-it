@@ -161,4 +161,13 @@ export function updateRunner(r, dt) {
   if (r.rollT > 0) r.rollT -= dt;
 }
 
+// Called after the world has moved this frame, before collisions: a runner below the surface under its new
+// position (running up a ramp) is lifted onto it. Without this, a slow frame at speed could carry the train's
+// front past a runner still held at the ramp height of the frame before, just under the roof: a crash.
+export function followSurface(r) {
+  if (r.crashed) return;
+  const g = groundAt(r.x, r.y);
+  if (r.y < g) { r.y = g; r.vy = Math.max(0, r.vy); }
+}
+
 

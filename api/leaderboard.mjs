@@ -5,8 +5,9 @@
 //   UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN   (or KV_REST_API_URL + KV_REST_API_TOKEN)
 // Without them every request answers 503 and the game shows "leaderboard offline".
 //
-// Solo boards: "endless-camera", "endless-keyboard", "daily-YYYY-MM-DD-camera", "daily-YYYY-MM-DD-keyboard".
-// Each keeps one entry per player name (case-insensitive): their best score.
+// Solo boards: "endless-camera", "endless-keyboard" (all time) and "daily-YYYY-MM-DD-camera", "daily-YYYY-MM-DD-keyboard"
+// (one UTC day). Each keeps one entry per player name (case-insensitive): their best score. A run posted to an
+// endless board is also filed on today's daily board, so "today" ranks the best runs played today.
 //   lb:<board>   sorted set   name key → best score
 //   lbm:<board>  hash         name key → JSON { name, score, distance, coins, combo, at }
 // 2-player boards: "duo-camera", "duo-keyboard". Each player has an Elo rating (starts at 1000) that
@@ -101,25 +102,30 @@ export async function POST(request) {
     score <= distance * 10 + coins * 10 + 1000;
   if (!sane) return json({ error: 'Score rejected' }, 400);
 
-  const key = name.toLowerCase();
+  const key = name.toLowerCase(), entry = { name, score, distance, coins, combo, at: Date.now() };
   try {
     if (await limited(request)) return json({ error: 'Too many scores, slow down' }, 429);
-    const [prev] = await redis([['ZSCORE', `lb:${board}`, key]]);
-
-    const improved = prev == null || score > Number(prev);
-    const writes = [];
-    if (improved) {
-      writes.push(['ZADD', `lb:${board}`, String(score), key]);
-      writes.push(['HSET', `lbm:${board}`, key, JSON.stringify({ name, score, distance, coins, combo, at: Date.now() })]);
-    }
-    if (m[2]) for (const k of [`lb:${board}`, `lbm:${board}`]) writes.push(['EXPIRE', k, String(DAILY_DAYS * 86400)]);
-    writes.push(['ZREVRANK', `lb:${board}`, key]);
-    const res = await redis(writes);
-    const rank = res[res.length - 1];
-    return json({ board, name, improved, best: improved ? score : Number(prev), rank: rank == null ? null : rank + 1, ...(await top(board)) });
+    const result = await saveBest(board, key, entry, !!m[2]);
+    const today = m[1] === 'endless' ? await saveBest(`daily-${new Date().toISOString().slice(0, 10)}-${m[3]}`, key, entry, true) : null;
+    return json({ board, name, ...result, today, ...(await top(board)) });
   } catch {
     return json({ error: 'Leaderboard unavailable' }, 502);
   }
+}
+
+// Keep a player's best score on a board. Returns whether this run improved it, the best, and the rank.
+async function saveBest(board, key, entry, expires) {
+  const [prev] = await redis([['ZSCORE', `lb:${board}`, key]]);
+  const improved = prev == null || entry.score > Number(prev);
+  const writes = [];
+  if (improved) {
+    writes.push(['ZADD', `lb:${board}`, String(entry.score), key]);
+    writes.push(['HSET', `lbm:${board}`, key, JSON.stringify(entry)]);
+  }
+  if (expires) for (const k of [`lb:${board}`, `lbm:${board}`]) writes.push(['EXPIRE', k, String(DAILY_DAYS * 86400)]);
+  writes.push(['ZREVRANK', `lb:${board}`, key], ['ZCARD', `lb:${board}`]);
+  const [rank, total] = (await redis(writes)).slice(-2);
+  return { improved, best: improved ? entry.score : Number(prev), rank: rank == null ? null : rank + 1, total };
 }
 
 // Per-IP rate limit shared by solo and 2-player posts.

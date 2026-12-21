@@ -37,7 +37,7 @@ export const BADGES = [
   { id: 'combo25',  icon: '⚡', name: 'Untouchable',        hint: '25-dodge combo' },
   { id: 'saved',    icon: '🛹', name: 'Saved by the board', hint: 'A hoverboard takes a hit for you' },
   { id: 'roof',     icon: '🚆', name: 'Rooftop runner',     hint: 'Run 150 m on train roofs in one run' },
-  { id: 'daily',    icon: '📅', name: 'Daily runner',       hint: 'Finish a daily challenge' },
+  { id: 'daily',    icon: '📅', name: "Today's top 10",     hint: "Make today's top 10" },
   { id: 'workout',  icon: '💪', name: 'Workout',            hint: '40 jumps and squats in one camera run' },
   { id: 'board',    icon: '🏆', name: 'On the board',       hint: 'Make the online top 10' },
 ];
@@ -59,7 +59,7 @@ export function awardBadges(name, run) {
   check('combo25', run.bestCombo >= 25);
   check('saved', run.saves > 0);
   check('roof', run.roofDistance >= 150);
-  check('daily', !!run.daily);
+  check('daily', run.todayRank != null && run.todayRank <= 10);
   check('workout', run.camera && run.jumps + run.ducks >= 40);
   check('board', run.rank != null && run.rank <= 10);
   if (earned.length && key(name)) { saved[key(name)] = [...have]; store.set('mioli.badges', saved); }

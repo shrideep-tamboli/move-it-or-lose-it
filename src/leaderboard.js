@@ -5,11 +5,13 @@ export const leaderboard = { status: 'unknown' };   // 'online' | 'offline' | 'u
 
 export const todayUTC = () => new Date().toISOString().slice(0, 10);
 export const boardId = ({ duo, daily, camera, date = todayUTC() }) => `${duo ? 'duo' : daily ? 'daily-' + date : 'endless'}-${camera ? 'camera' : 'keyboard'}`;
+// Solo boards: "endless-…" holds everyone's best run ever, "daily-<date>-…" the best runs of that UTC day.
 export const boardLabel = (id) => {
   const d = /^duo-(camera|keyboard)$/.exec(id);
   if (d) return `2 players · ${d[1] === 'camera' ? 'Body (camera)' : 'Keyboard'}`;
   const m = /^(endless|daily-(.+))-(camera|keyboard)$/.exec(id) || [];
-  return `${m[2] ? 'Daily ' + m[2] : 'Endless'} · ${m[3] === 'camera' ? 'Body (camera)' : 'Keyboard'}`;
+  const when = !m[2] ? 'All time' : m[2] === todayUTC() ? `Today (${m[2]})` : m[2];
+  return `${when} · ${m[3] === 'camera' ? 'Body (camera)' : 'Keyboard'}`;
 };
 
 async function call(method, query, body) {

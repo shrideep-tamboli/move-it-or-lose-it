@@ -20,14 +20,6 @@ const nameFields = () => `<div class="names">${(DUO ? [0, 1] : [0]).map(i => `
     <input id="name${i}" maxlength="14" autocomplete="off" spellcheck="false" placeholder="${DUO ? 'Player ' + (i + 1) : 'Type your name'}" value="${esc(names[i])}">
   </label>`).join('')}
   <p class="note">Names appear on the public leaderboard. A first name or nickname is best.</p></div>`;
-// Endless or today's daily challenge (1 player).
-const runModes = () => `
-  <div class="quality" role="group" aria-label="Run mode">
-    <span>Mode</span>
-    ${[['endless', 'Endless'], ['daily', 'Daily challenge']].map(([m, label]) => `<button class="seg${game.runMode === m ? ' on' : ''}" data-action="runmode" data-m="${m}" aria-pressed="${game.runMode === m}">${label}</button>`).join('')}
-    <button class="seg" data-action="leaderboard">🏆 Leaderboard</button>
-  </div>
-  ${game.runMode === 'daily' ? `<p class="note">Today's course (${todayUTC()}, UTC) is the same for everyone, with its own leaderboard.</p>` : ''}`;
 // Badge shelf for the player whose name is typed in.
 const badgeShelf = () => {
   const n = checkName(names[0]).name;
@@ -117,7 +109,7 @@ export function menu(error = lastError) {
     ${MOVES()}
     ${SOLO_GUIDE}
     ${nameFields()}
-    ${runModes()}
+    <div class="quality"><span>Best runs</span><button class="seg" data-action="leaderboard">🏆 Leaderboard</button></div>
     <div class="actions">
       <button class="btn primary" data-action="camera">Play with camera</button>
       <button class="btn" data-action="keyboard">Play with keyboard</button>
@@ -274,11 +266,12 @@ export function showBoardResult(res, name, extraBadges = []) {
   if (!box) return;
   const head = box.querySelector('h3').outerHTML;
   if (res.error) { box.innerHTML = head + offlineNote(res); return; }
-  const where = res.rank ? `You're <b>#${res.rank}</b> of ${res.total}${res.improved ? ' · new personal best on this board!' : ` · your best here is ${res.best}`}` : '';
-  box.innerHTML = head + `<p class="note">${where}</p>` + rows(res.top, name) + (extraBadges.length ? badgeList(extraBadges) : '');
+  const where = res.rank ? `All time: <b>#${res.rank}</b> of ${res.total}${res.improved ? ' · new personal best!' : ` · your best is ${res.best}`}` : '';
+  const today = res.today?.rank ? `<br>Today: <b>#${res.today.rank}</b> of ${res.today.total}${res.today.improved ? '' : ` · your best today is ${res.today.best}`}` : '';
+  box.innerHTML = head + `<p class="note">${where}${today}</p>` + rows(res.top, name) + (extraBadges.length ? badgeList(extraBadges) : '');
 }
 
-// The leaderboard screen from the menu: Endless / Daily × Camera / Keyboard.
+// The leaderboard screen from the menu: All time / Today × Camera / Keyboard (and the 2-player ratings).
 let lbView = { duo: DUO, daily: false, camera: true };
 export const lbState = () => lbView;
 export function leaderboardScreen(view = lbView) {
@@ -288,7 +281,8 @@ export function leaderboardScreen(view = lbView) {
   showCard(`
     <h2>Leaderboard</h2>
     <div class="quality">${tab('1 player', !view.duo, 'lbtab', 'data-duo="0"')}${tab('2 players (rating)', view.duo, 'lbtab', 'data-duo="1"')}</div>
-    ${view.duo ? '<p class="note">Everyone starts at 1000. Beating a higher-rated player earns more points.</p>' : `<div class="quality">${tab('Endless', !view.daily, 'lbtab', 'data-daily="0"')}${tab(`Daily (${todayUTC()})`, view.daily, 'lbtab', 'data-daily="1"')}</div>`}
+    ${view.duo ? '<p class="note">Everyone starts at 1000. Beating a higher-rated player earns more points.</p>' : `<div class="quality">${tab('All time', !view.daily, 'lbtab', 'data-daily="0"')}${tab('Today', view.daily, 'lbtab', 'data-daily="1"')}</div>
+      <p class="note">${view.daily ? `Each player's best run today (${todayUTC()}, UTC). A new board starts every day.` : "Each player's best run ever, highest first."}</p>`}
     <div class="quality">${tab('🕺 Body (camera)', view.camera, 'lbtab', 'data-camera="1"')}${tab('⌨️ Keyboard', !view.camera, 'lbtab', 'data-camera="0"')}</div>
     <div class="lb" id="lbbox"><h3>${esc(boardLabel(id))}</h3><p class="note">Loading…</p></div>
     <button class="btn" data-action="menu">Back</button>

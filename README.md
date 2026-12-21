@@ -12,8 +12,7 @@ Everything runs in the browser. There is no backend: the pose model runs on your
 
 ## What's new
 
-- **Names and online leaderboard**: type your name on the menu before playing (two names in 2-player mode). Solo scores go to an online leaderboard with separate boards for body (camera) and keyboard play, each for endless runs and the daily challenge. During camera runs keyboard steering is switched off (P, Esc and C still work), so the body boards are body-only. 2-player races are rated too: each player has an Elo-style rating (everyone starts at 1000; beating a higher-rated player earns more), shown with wins–losses on separate Body and Keyboard boards. Races under 50 m don't count, the two players need different names, and the same pair can change their ratings at most 10 times a day. Names are filtered for rude words and scores are sanity-checked on the server (`api/leaderboard.mjs`). The leaderboard needs a Redis database connected to the Vercel project (see *Online leaderboard setup* below); without it the game just says the leaderboard is offline.
-- **Daily challenge**: pick *Daily challenge* on the menu for today's course (by UTC date). Everyone gets exactly the same obstacles, coins and power-ups, and difficulty rises with distance on a fixed curve instead of adapting to you. It has its own daily leaderboard.
+- **Names and online leaderboard**: type your name on the menu before playing (two names in 2-player mode). Every solo run is an endless run, and its score goes to the online leaderboard, which has two views: **All time** (each player's best run ever, highest first) and **Today** (each player's best run of the current UTC day; a fresh board starts every day). Both are split into body (camera) and keyboard play. During camera runs keyboard steering is switched off (P, Esc and C still work), so the body boards are body-only. 2-player races are rated too: each player has an Elo-style rating (everyone starts at 1000; beating a higher-rated player earns more), shown with wins–losses on separate Body and Keyboard boards. Races under 50 m don't count, the two players need different names, and the same pair can change their ratings at most 10 times a day. Names are filtered for rude words and scores are sanity-checked on the server (`api/leaderboard.mjs`). The leaderboard needs a Redis database connected to the Vercel project (see *Online leaderboard setup* below); without it the game just says the leaderboard is offline.
 - **Dodge combo**: every obstacle you dodge (jump, duck, side-step or run over it on the roofs) builds a streak; every 5 in a row adds ×1 to your distance score, up to ×5. A hit taken by a hoverboard ends the streak.
 - **Workout stats**: the results show jumps, squats/rolls and side-steps, plus a rough calorie estimate in camera mode.
 - **Badges**: 12 achievements (1 km club, coin magnet, untouchable, rooftop runner, on the board…) saved per player name in this browser; see them under *Badges* on the menu.
@@ -109,7 +108,7 @@ body-rush/
     │   ├── state.js          the shared game state + list of states
     │   ├── runner.js         a player's runner: lanes, jump, roll, gravity
     │   ├── course.js         generating obstacles/coins + fairness rules
-    │   ├── rng.js            seeded random numbers for the daily challenge
+    │   ├── rng.js            random-number helpers for building the course
     │   ├── collisions.js     crash and coin detection
     │   └── game.js           start, countdown, crash, game over, scoring
     ├── vision/           body tracking

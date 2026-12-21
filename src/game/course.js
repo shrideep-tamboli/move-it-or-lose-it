@@ -100,20 +100,9 @@ function roofCoins(t) {
   for (let z = 1.2; z < t.len - 0.6; z += 2.2) addCoin(t.lane, t.s + z, ROOF_Y + 1.0);
 }
 
-// ---- the daily challenge ----
-// Everyone must get the same course, so difficulty and speed don't adapt to the player: they rise with
-// distance on a fixed curve, and each row is built from its own position rather than the moment it spawns.
-export const dailyRating = (d) => clamp(0.3 + d / 2500, 0, 1);
-export function dailySpeed(d) {
-  const r = dailyRating(d), tier = r > 0.72 ? 2 : r > 0.42 ? 1 : 0;
-  return Math.min([START_SPEED + 1.5, START_SPEED + 5, MAX_SPEED][tier], START_SPEED + d * 0.009);
-}
-const rowAt = (s) => (game.daily ? Math.max(0, s - VIEW_AHEAD) : game.d);
-const rowSpeed = (s) => (game.daily ? dailySpeed(rowAt(s)) : game.speed);
-
 // ---- generating one row of obstacles at distance s ----
 function makeRow(s) {
-  const at = rowAt(s), speed = rowSpeed(s), rating = game.daily ? dailyRating(at) : game.ai.rating;
+  const at = game.d, speed = game.speed, rating = game.ai.rating;
   const difficulty = Math.max(clamp((speed - START_SPEED) / (MAX_SPEED - START_SPEED), 0, 1), rating);
   const row = [];
 
@@ -129,7 +118,7 @@ function makeRow(s) {
   } else if (!res && at > 25 && crandom() < 0.2 + 0.2 * difficulty + rating * 0.08) {
     // The rival watches the lane the runner is favoring and occasionally sends a train
     // there after a long, clearly telegraphed approach. Fairness reservations still apply.
-    const watchedLane = game.daily ? cpick([0, 1, 2]) : game.ai.predictedLane ?? 1;
+    const watchedLane = game.ai.predictedLane ?? 1;
     const lane = crandom() < rating * 0.62 ? watchedLane : cpick([0, 1, 2]);
     if (!laneBusy(lane, s - 4, s + 4)) course.reserve = { lane, startS: s, trainS: s + 115 };
   }
@@ -209,8 +198,7 @@ function makeRow(s) {
     const free = [0, 1, 2].filter(l => open(l) && !laneBusy(l, s + 4, s + 10) && !trainIn(l, s, s + 12));
     if (free.length) {
       const kinds = Object.keys(POWERUPS);
-      const skill = game.daily ? 0.5 : director.skill;
-      const kind = skill < 0.4 && crandom() < 0.55 ? cpick(['board', 'sneakers']) : cpick(kinds);
+      const kind = director.skill < 0.4 && crandom() < 0.55 ? cpick(['board', 'sneakers']) : cpick(kinds);
       addPower(kind, course.routes.find(l => free.includes(l)) ?? cpick(free), s + 7);
       course.nextPowerS = s + crand(180, 300);
     }
@@ -221,7 +209,7 @@ function makeRow(s) {
 export function spawn() {
   while (course.spawnS < game.d + VIEW_AHEAD) {
     makeRow(course.spawnS);
-    course.spawnS += Math.max(19, rowSpeed(course.spawnS) * Math.max(1.4, reactionWindow() + 0.4)) + crand(0, 12);
+    course.spawnS += Math.max(19, game.speed * Math.max(1.4, reactionWindow() + 0.4)) + crand(0, 12);
   }
 }
 
@@ -240,7 +228,7 @@ export function cleanup() {
     if (o.s + o.len < game.d - 14) {
       if (!o.learned && o.type !== 'ramp' && game.state === 'playing') {
         o.learned = true; game.ai.clean++; passedObstacle();
-        if (game.ai.clean % 3 === 0 && !game.daily) game.ai.rating = Math.min(1, game.ai.rating + 0.035);
+        if (game.ai.clean % 3 === 0) game.ai.rating = Math.min(1, game.ai.rating + 0.035);
       }
       o.meshes.forEach(removeMesh); return false;
     }
