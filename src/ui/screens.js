@@ -11,6 +11,8 @@ import { game } from '../game/state.js';
 import { boardLabel, boardId, todayUTC, leaderboard } from '../leaderboard.js';
 
 const DUO = PLAYER_COUNT === 2;
+// Two people in front of the camera: the 2-player page, unless P2 is the bot.
+const duoHumans = () => DUO && !game.bot;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const who = (i) => `<span style="color:${COLORS[i]}">${esc(displayName(i))}</span>`;
 

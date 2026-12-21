@@ -22,21 +22,35 @@ let ready = false;
 
 export const visionReady = () => ready;
 
+// Pressing Camera again (after going back to the menu, or a double-click) must not start a second
+// webcam stream or a second pose model: reuse what is already running.
+let starting = false;
 export async function startCamera() {
+  if (starting) return;                     // already starting up: ignore extra clicks
   game.mode = 'camera';
+  if (ready && video.srcObject?.active) { beginCalibration(); return; }
+  starting = true;
+  try { await openCamera(); } finally { starting = false; }
+}
+
+async function openCamera() {
   game.state = 'loading';
   screens.loading('Starting camera…', 'Allow camera access when your browser asks.', 15);
   try {
-    camInfo.aspect = await startWebcam(video, WEBCAM_SIZE);
+    if (!video.srcObject?.active) camInfo.aspect = await startWebcam(video, WEBCAM_SIZE);
     $('camwrap').style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
     document.body.classList.add('camera-on');
   } catch (err) {
     screens.menu(`Camera unavailable: ${String(err.message || err)}. You can still play with the keyboard.`);
     return;
   }
-  screens.loading('Loading pose model…', "First load downloads ~6 MB; after that it's cached.", 55);
+  let pct = 40;
+  const step = (text) => {
+    pct = Math.min(90, pct + 15);
+    screens.loading('Loading pose model…', `${text} First load downloads ~15 MB; after that it's cached.`, pct);
+  };
   try {
-    await loadPoseModel(PLAYER_COUNT + 2);   // extra people are detected so they can be ignored
+    await loadPoseModel(PLAYER_COUNT + 2, step);   // extra people are detected so they can be ignored
   } catch (err) {
     screens.menu(`Could not load the pose model (${String(err.message || err)}). Check your internet connection, or play with the keyboard.`);
     return;
