@@ -15,6 +15,8 @@ const HIP_Y = 0.8;          // hip pivot height on a 1.78 m runner
 const SAMPLES = 48;         // ground-contact table resolution over one stride
 const STANCE = 0.42;        // share of a leg's cycle spent on the ground; the rest is swing, so both feet are
                             // briefly in the air twice per stride (that is what makes it look like running)
+const RIDE_SPREAD = 0.22;   // hoverboard stance: each ankle this far ahead of / behind the hips (m)
+const RIDE_REACH = 0.92;    // hoverboard stance: hip-to-ankle distance as a share of the leg's length (knees bent)
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mean = (pts) => pts.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(Math.max(1, pts.length));
@@ -187,8 +189,7 @@ export function rigRunner(holder) {
   const inv = skeleton.boneInverses, m = new THREE.Matrix4(), v = new THREE.Vector3(), out = new THREE.Vector3();
   const rig = findRig(holder);
   // Lowest point of each foot at every sample of the stride: [front leg, back leg].
-  const lows = () => Array.from({ length: SAMPLES }, (_, s) => {
-    poseRunner(rig, s / SAMPLES * Math.PI * 2, 1);
+  const lowestFeet = () => {
     root.updateMatrixWorld(true);
     const low = [Infinity, Infinity];
     for (const f of feet) {
@@ -197,6 +198,10 @@ export function rigRunner(holder) {
       low[f.leg] = Math.min(low[f.leg], out.y);
     }
     return low;
+  };
+  const lows = () => Array.from({ length: SAMPLES }, (_, s) => {
+    poseRunner(rig, s / SAMPLES * Math.PI * 2, 1);
+    return lowestFeet();
   });
   // The two sculpted legs are not the same length, so with the same swing one foot would reach the ground and
   // the other would hover above it (the runner looked like it was hopping on one leg). Find how high each
@@ -212,6 +217,28 @@ export function rigRunner(holder) {
   if (Number.isFinite(target)) data.legY = planted.map(p => Math.max(-0.12, Math.min(0, target - p)));
   // Ground-contact table: with the legs levelled, how far the body must rise at each point of the stride.
   for (const low of lows()) data.lift.push(Math.max(-0.04, -Math.min(...low)) || 0);
+
+  // Hoverboard stance: both feet flat on the deck, the front foot ahead of the hips and the back foot behind,
+  // knees bent. Each leg is solved with two-bone IK from its own thigh and shin lengths, so both ankles
+  // land at the same height even though the sculpted legs differ.
+  const yz = (a, b) => Math.hypot(a.y - b.y, a.z - b.z);
+  const sizes = legs.map(L => [yz(L.hip, L.knee), yz(L.knee, L.ankle)]);
+  const reach = RIDE_REACH * Math.min(...sizes.map(([a, b]) => a + b));
+  const drop = Math.sqrt(Math.max(0.05, reach * reach - RIDE_SPREAD * RIDE_SPREAD));   // hip height above the ankles
+  const acos = (x) => Math.acos(Math.max(-1, Math.min(1, x)));
+  data.ride = { legs: legs.map((L, k) => {
+    const [a, b] = sizes[k], dz = (k ? 1 : -1) * RIDE_SPREAD, r = Math.hypot(dz, drop);
+    const toAnkle = Math.atan2(dz, drop);                              // side-view angle of the hip→ankle line
+    const thighT = toAnkle - acos((a * a + r * r - b * b) / (2 * a * r));   // knee points forward
+    const bendT = Math.PI - acos((a * a + b * b - r * r) / (2 * a * b));
+    const dHip = thighT - thigh(L), dKnee = bendT - bend(L), dFoot = F.footDir - L.footDir;   // feet flat, like the planted foot
+    return { hip: -dHip, knee: -dKnee, ankle: -(dFoot - dHip - dKnee) };
+  }), lift: 0 };
+  // How far the body must move so the lowest sole in this stance touches the ground (measured, not guessed).
+  poseRunner(rig, 0, 0);
+  poseRider(rig, 0, 1, true);
+  const rideLow = Math.min(...lowestFeet());
+  data.ride.lift = Number.isFinite(rideLow) ? -rideLow : 0;
   poseRunner(rig, 0, 0);
   root.updateMatrixWorld(true);
   return true;
@@ -285,4 +312,31 @@ export function strideLift(rig, phase) {
   if (!n) return 0;
   const x = ((phase / (Math.PI * 2)) % 1 + 1) % 1 * n, i = Math.floor(x), f = x - i;
   return t[i] * (1 - f) + t[(i + 1) % n] * f;
+}
+
+// Hoverboard stance, blended over whatever pose the bones already have (amount 0..1). t: seconds, for a
+// gentle balancing sway. still: no sway (used when measuring the stance).
+export function poseRider(rig, t, amount, still = false) {
+  const ride = rig.data.ride;
+  if (!ride || amount <= 0) return;
+  const mix = (o, key, target) => { o[key] += (target - o[key]) * amount; };
+  for (const [[hip, knee, ankle], L] of [[rig.front, ride.legs[0]], [rig.back, ride.legs[1]]]) {
+    mix(hip.position, 'y', HIP_Y);
+    mix(hip.rotation, 'x', L.hip);
+    mix(knee.rotation, 'x', L.knee);
+    mix(ankle.rotation, 'x', L.ankle);
+  }
+  const sway = still ? 0 : Math.sin(t * 1.9), fs = rig.data.frontSide;
+  if (rig.spine) {
+    mix(rig.spine.rotation, 'x', -0.2);                              // chest a little forward, over the board
+    mix(rig.spine.rotation, 'y', 0.3 * fs + 0.06 * sway);            // shoulders turned into a riding stance
+  }
+  for (const [arm, side] of [[rig.armL, -1], [rig.armR, 1]]) {
+    const [shoulder, elbow] = arm;
+    if (!shoulder) continue;
+    const wobble = still ? 0 : 0.09 * Math.sin(t * 2.6 + side * 1.3);
+    mix(shoulder.rotation, 'x', 0.1);
+    mix(shoulder.rotation, 'z', side * (0.95 + wobble));             // arms out to the sides for balance
+    mix(elbow.rotation, 'x', 0.45);                                  // relaxed bend at the elbows
+  }
 }

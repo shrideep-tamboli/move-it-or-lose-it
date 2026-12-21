@@ -2,7 +2,7 @@
 // The models are sculpted mid-stride; world/rig.js gives them a skeleton, and here the whole body is
 // posed through a run cycle each frame, plus a bounce, lean, flips and tumbles done by rotating groups.
 import * as THREE from 'three';
-import { findRig, poseRunner, strideLift } from './rig.js';
+import { findRig, poseRunner, poseRider, strideLift } from './rig.js';
 import { scene } from './scene.js';
 import { assets, characterClone, kitClone } from './assets.js';
 import { LANE_X } from '../config.js';
@@ -82,7 +82,10 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
 
   r.fall = r.crashed ? Math.min(1, r.fall + dt * 2.6) : 0;
   const celebrating = (state === 'crashed' || state === 'over') && !r.crashed;
-  const running = state === 'playing' && grounded && !r.crashed;
+  // On a hoverboard the runner stands on the deck and the board does the moving: no stride, no arm pumping.
+  const riding = r.power.board > 0 && !ducking && !r.crashed;
+  m.rideAmt = lerp(m.rideAmt || 0, riding ? 1 : 0, Math.min(1, dt * 10));
+  const running = state === 'playing' && grounded && !r.crashed && !riding;
 
   // One turn of the phase is a full stride (two steps). The cadence rises with speed, from about 4 steps a
   // second at the start to 5 at top speed, so the feet keep up with the ground instead of gliding over it.
@@ -93,7 +96,10 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
   // Legs: blend into the running stride on the ground, back to the sculpted leap pose in the air or a roll.
   const strideOn = running && !ducking;
   m.legAmt = lerp(m.legAmt || 0, strideOn ? 1 : 0, Math.min(1, dt * 10));
-  if (m.legs) poseRunner(m.legs, r.phase, m.legAmt);
+  if (m.legs) {
+    poseRunner(m.legs, r.phase, m.legAmt);
+    poseRider(m.legs, performance.now() / 1000, m.rideAmt);
+  }
 
   let bob = 0, leanX = 0, rotX = 0, sq = 1, pivotY = 0.9, sc = 1;
   if (r.crashed) {
@@ -104,7 +110,7 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
     rotX = r.spin; pivotY = 0.45; sc = 0.62;
   } else if (!grounded) {
     r.spin = 0;
-    if (r.flip) {                    // big jumps (super sneakers, ramp launches) get a front flip
+    if (r.flip && !riding) {         // big jumps (super sneakers, ramp launches) get a front flip
       r.flipT = Math.min(1, r.flipT + dt * 1.6);
       rotX = -Math.PI * 2 * (1 - Math.pow(1 - r.flipT, 2));   // ease-out full turn
     } else {
@@ -132,15 +138,28 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
   }
   if (r.landT > 0) { r.landT -= dt; sq *= 1 - r.landT * 0.6; }
 
+  // Riding: sink into the bent-knee stance (feet on the deck), rise and fall with the hovering board,
+  // lean slightly forward, sway a little for balance, and bank with the board into lane changes.
+  const hover = Math.sin(performance.now() / 220) * 0.02;
+  const bank = Math.max(-0.3, Math.min(0.3, (LANE_X[r.lane] - r.x) * -0.2));
+  if (m.rideAmt > 0.001) {
+    const a = m.rideAmt, sway = Math.sin(performance.now() / 520) * 0.03;
+    bob += ((m.legs ? m.legs.data.ride?.lift || 0 : 0) + hover - bob) * a;
+    rotX += ((grounded ? -0.06 : -0.02) - rotX) * a;
+    leanX *= 1 - a;
+    sq += (1 - sq) * a;
+    m.rideSway = (bank + sway) * a;
+  } else m.rideSway = 0;
+
   // The stride bounce is applied as is: easing it would make the body lag behind the feet (floating, sinking).
   // Only the big changes (jump, roll, landing) are eased.
   m.pivotBase = ducking ? pivotY : lerp(m.pivotBase ?? pivotY, pivotY, k * 2);
   // Riding a hoverboard lifts the body onto the deck (not while rolling or crashed).
-  const riding = r.power.board > 0 && !ducking && !r.crashed;
   m.boardLift = lerp(m.boardLift ?? 0, riding ? BOARD_TOP : 0, Math.min(1, dt * 12));
   pivot.position.y = m.pivotBase + bob + m.boardLift;
   pivot.rotation.x = ducking || r.flip || r.crashed ? rotX : lerp(pivot.rotation.x, rotX + leanX, k);
-  pivot.rotation.z = r.crashed ? 0 : lerp(pivot.rotation.z, (LANE_X[r.lane] - r.x) * -0.12 + (running ? Math.cos(r.phase) * 0.055 : 0), k);
+  const runTilt = (LANE_X[r.lane] - r.x) * -0.12 + (running ? Math.cos(r.phase) * 0.055 : 0);
+  pivot.rotation.z = r.crashed ? 0 : lerp(pivot.rotation.z, runTilt * (1 - m.rideAmt) + m.rideSway, k);
   pivot.rotation.y = celebrating ? pivot.rotation.y + dt * 6 : lerp(pivot.rotation.y, 0, k);
   pivot.scale.set(sc / Math.sqrt(sq), sc * sq, sc / Math.sqrt(sq));
 
@@ -154,7 +173,7 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
   // The board hovers with a slight bob, and flickers in the last two seconds to warn that it is running out.
   // When it takes a hit it implodes (spins and shrinks to nothing in a blink) while its pieces fly off
   // (fx.boardSmash, called from absorbHit in game/collisions.js).
-  board.position.y = BOARD_HOVER + Math.sin(performance.now() / 220) * 0.02;
+  board.position.y = BOARD_HOVER + hover;
   if (r.smashT > 0) {
     r.smashT = Math.max(0, r.smashT - dt);
     const t = r.smashT / SMASH_TIME;
@@ -165,6 +184,8 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
     board.visible = riding && (r.power.board >= 2 || Math.sin(performance.now() / 60) > 0);
     board.scale.setScalar(1);
     board.rotation.y = 0;
+    board.rotation.z = lerp(board.rotation.z, riding ? bank : 0, k);               // bank into lane changes
+    board.rotation.x = lerp(board.rotation.x, riding && !grounded ? 0.12 : 0, k);   // nose up in the air
   }
 
   // After the board breaks (or the jetpack ends) the runner flickers while it can't be hit.
