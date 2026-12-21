@@ -1,4 +1,4 @@
-// Particles: coin sparkles, running dust, landing puffs, jetpack flames, crash bursts.
+// Particles: coin sparkles, running dust, landing puffs, jetpack flames, crash bursts, hoverboard debris.
 // One pool of points drawn with a tiny shader (soft round dots that fade out).
 import * as THREE from 'three';
 import { scene } from './scene.js';
@@ -84,10 +84,72 @@ export const fx = {
     for (let k = 0; k < 30; k++) emit(glowPool, x, y, z, r(10), r(8) + 3, r(8), Math.random() < 0.5 ? 0xffffff : 0xffd34a, 0.22, 0.6, 9);
     this.dust(x, y - 0.8, z, 20, 3);
   },
-  shield(x, y, z) {
-    for (let k = 0; k < 50; k++) emit(glowPool, x, y, z, r(12), r(10), r(10), 0x7cc8ff, 0.28, 0.7, 2);
+  // The hoverboard takes a hit: it bursts into tumbling chunks with a flash and a shockwave ring at the feet.
+  // `speed` = how fast the runner is going: the pieces carry that momentum, so they tumble alongside.
+  boardSmash(x, y, z, speed = 0) {
+    for (let k = 0; k < 70; k++) emit(glowPool, x, y + 0.3, z, r(14), r(9) + 3, r(12), k % 3 ? 0x7cc8ff : 0xffffff, 0.3, 0.6, 6);
+    for (let k = 0; k < CHUNKS / 2; k++) chunk(x + r(0.6), y + 0.25, z + r(1.2), speed);
+    ring(x, y + 0.05, z);
+    this.dust(x, y, z, 16, 2.5);
   },
 };
+
+// ---- hoverboard debris: little solid pieces that fly off, tumble, fall and shrink away ----
+const CHUNKS = 28;
+const chunkGeo = new THREE.BoxGeometry(1, 1, 1);
+const chunkMats = [0x3aa4ff, 0x1d5fbf, 0xffd23a, 0xf4f8ff].map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.25, roughness: 0.4 }));
+const chunks = [];
+let nextChunk = 0;
+function chunk(x, y, z, speed) {
+  if (!chunks.length) for (let i = 0; i < CHUNKS; i++) {
+    const m = new THREE.Mesh(chunkGeo, chunkMats[i % chunkMats.length]);
+    m.visible = false; m.castShadow = true;
+    m.userData = { vel: new THREE.Vector3(), spin: new THREE.Vector3(), life: 0, size: 1, floor: 0 };
+    scene.add(m); chunks.push(m);
+  }
+  const m = chunks[nextChunk]; nextChunk = (nextChunk + 1) % CHUNKS;
+  const u = m.userData;
+  u.size = 0.12 + Math.random() * 0.18;
+  m.scale.set(u.size * (1 + Math.random() * 1.5), u.size * 0.5, u.size);
+  m.position.set(x, y, z);
+  u.floor = y - 0.25;                     // bounce on whatever the board was over (track or roof)
+  u.vel.set(r(9), 3 + Math.random() * 5, r(7) - speed * (0.55 + Math.random() * 0.35));
+  u.spin.set(r(24), r(24), r(24));
+  u.life = 0.8 + Math.random() * 0.5;
+  m.visible = true;
+}
+const shock = new THREE.Mesh(
+  new THREE.RingGeometry(0.75, 1, 40),
+  new THREE.MeshBasicMaterial({ color: 0x9ad4ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }),
+);
+shock.rotation.x = -Math.PI / 2;
+shock.visible = false;
+shock.renderOrder = 5;
+scene.add(shock);
+let shockT = 0;
+function ring(x, y, z) { shock.position.set(x, y, z); shockT = 0.45; shock.visible = true; }
+
+function stepDebris(dt, dz) {
+  for (const m of chunks) {
+    const u = m.userData;
+    if (!m.visible) continue;
+    u.life -= dt;
+    if (u.life <= 0) { m.visible = false; continue; }
+    u.vel.y -= 20 * dt;
+    m.position.addScaledVector(u.vel, dt);
+    m.position.z += dz;
+    if (m.position.y < u.floor + u.size * 0.3) { m.position.y = u.floor + u.size * 0.3; u.vel.y *= -0.35; u.vel.x *= 0.6; u.vel.z *= 0.75; }
+    m.rotation.x += u.spin.x * dt; m.rotation.y += u.spin.y * dt; m.rotation.z += u.spin.z * dt;
+    if (u.life < 0.3) m.scale.multiplyScalar(Math.max(0, 1 - dt * 8));
+  }
+  if (shockT > 0) {
+    shockT -= dt;
+    const t = 1 - Math.max(0, shockT) / 0.45;
+    shock.scale.setScalar(0.4 + t * 3.2);
+    shock.material.opacity = 0.9 * (1 - t);
+    if (shockT <= 0) shock.visible = false;
+  }
+}
 
 function step(pool, dt, dz) {
   for (let i = 0; i < pool.max; i++) {
@@ -107,4 +169,5 @@ function step(pool, dt, dz) {
 export function updateEffects(dt, dz) {
   step(glowPool, dt, dz);
   step(dustPool, dt, dz);
+  stepDebris(dt, dz);
 }

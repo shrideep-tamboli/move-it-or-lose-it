@@ -65,6 +65,7 @@ export function setCharacter(model, name) {
 const lerp = (a, b, t) => a + (b - a) * t;
 const BOARD_LENGTH = 1.25, BOARD_HOVER = 0.28, BOARD_DECK = 0.22;
 const BOARD_TOP = BOARD_HOVER + BOARD_DECK;   // height of the deck, where the feet stand
+const SMASH_TIME = 0.22;                      // how long the board takes to implode after a hit
 
 // Make the model match the runner's state (r = runner from game/runner.js).
 export function animateRunnerModel(r, dt, { state, speed, ducking }) {
@@ -151,9 +152,23 @@ export function animateRunnerModel(r, dt, { state, speed, ducking }) {
 
   m.pack.visible = r.jetT > 0 && !r.crashed;
   // The board hovers with a slight bob, and flickers in the last two seconds to warn that it is running out.
-  board.visible = riding;
+  // When it takes a hit it implodes (spins and shrinks to nothing in a blink) while its pieces fly off
+  // (fx.boardSmash, called from absorbHit in game/collisions.js).
   board.position.y = BOARD_HOVER + Math.sin(performance.now() / 220) * 0.02;
-  if (riding && r.power.board < 2) board.visible = Math.sin(performance.now() / 60) > 0;
+  if (r.smashT > 0) {
+    r.smashT = Math.max(0, r.smashT - dt);
+    const t = r.smashT / SMASH_TIME;
+    board.visible = true;
+    board.scale.set(t * (1 + (1 - t) * 0.6), t * t, t);
+    board.rotation.y += dt * 30;
+  } else {
+    board.visible = riding && (r.power.board >= 2 || Math.sin(performance.now() / 60) > 0);
+    board.scale.setScalar(1);
+    board.rotation.y = 0;
+  }
+
+  // After the board breaks (or the jetpack ends) the runner flickers while it can't be hit.
+  if (m.body) m.body.visible = !(r.invuln > 0 && state === 'playing' && !r.crashed) || Math.sin(performance.now() / 45) > 0;
 
   // Effects at the feet and jetpack.
   if (running && state === 'playing') {

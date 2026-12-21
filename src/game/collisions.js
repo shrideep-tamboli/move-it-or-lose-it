@@ -19,7 +19,7 @@ export function hitObstacle(r) {
   if (r.invuln > 0) return null;
   const height = isDucking(r) ? DUCK_H : PLAYER_H;     // rolling makes you shorter
   for (const o of course.obstacles) {
-    if (o.type === 'ramp') continue;
+    if (o.type === 'ramp' || o.smashed?.[r.i]) continue;   // an obstacle your hoverboard already took can't hit you again
     // Sweep runner progress against obstacle progress across the frame; endpoint-only
     // overlap can miss narrow hazards when a slow frame advances more than their width.
     const rel0 = (game.prevD ?? game.d) - (o.prevS ?? o.s);
@@ -32,16 +32,19 @@ export function hitObstacle(r) {
   return null;
 }
 
-// The hoverboard takes one hit instead of you. Hitting a train with it bounces you up onto the roof.
+// The hoverboard takes one hit instead of you: it smashes to pieces and you keep running, flickering
+// for a moment while you can't be hit. Hitting a train with it bounces you up onto the roof.
 export function absorbHit(r, o) {
   if (r.power.board <= 0) return false;
   r.power.board = 0;
   r.combo = 0; r.saves++;                       // a hit ends the dodge streak
   (o.dodged ||= [])[r.i] = true;               // and this obstacle doesn't count as a dodge
-  r.invuln = 1.0;
+  (o.smashed ||= [])[r.i] = true;              // run on through it: it can't hit you again once the flicker ends
+  r.invuln = 1.2;
+  r.smashT = 0.22;                              // the board implodes under your feet (runnerModel.js)
+  fx.boardSmash(r.ox + r.x, r.y, 0, game.speed);
   if (o.type === 'train') { r.y = ROOF_Y + 0.05; r.vy = 5; }
-  r.shake = 0.3;
-  fx.shield(r.ox + r.x, r.y + 1, 0);
+  r.shake = 0.35;
   sfx.boardHit();
   return true;
 }

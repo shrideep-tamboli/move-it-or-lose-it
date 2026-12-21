@@ -27,6 +27,7 @@ export const runners = TRACK_OFFSETS.map((ox, i) => ({
   power: noPowers(),// seconds left on each power-up
   jetT: 0,          // seconds of jetpack flight left
   invuln: 0,        // seconds of "can't crash" after the hoverboard breaks or the jetpack ends
+  smashT: 0,        // seconds left of the hoverboard's break-up animation
   crashed: false,
   coins: 0,
   boards: 0,        // hoverboards carried, ridden on demand (useBoard)
@@ -74,7 +75,7 @@ export function resetRunner(r, lane = 1) {
   Object.assign(r, {
     lane, wantLane: lane, x: LANE_X[lane], y: 0, vy: 0, ground: 0, rollT: 0, jumpBuffer: 0,
     spin: 0, fall: 0, shake: 0, flip: false, flipT: 0, landT: 0, crashed: false, coins: 0,
-    power: noPowers(), jetT: 0, invuln: 0,
+    power: noPowers(), jetT: 0, invuln: 0, smashT: 0,
     boards: BOARD_STASH.start, nextBoardAt: BOARD_STASH.every,
     combo: 0, bestCombo: 0, stats: { jumps: 0, ducks: 0, steps: 0 }, roofDistance: 0, saves: 0,
   });

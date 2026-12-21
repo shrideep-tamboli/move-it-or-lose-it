@@ -109,6 +109,23 @@ function tone(f0, f1, dur, type = 'square', vol = 0.06, delay = 0) {
   osc.stop(t + dur + 0.02);
 }
 
+// A short burst of noise through a low-pass filter that closes as it fades: thuds, crunches and impacts.
+// `freq` is where the filter starts, so a low value gives a dull thud and a high one a crunch.
+function noise(dur, vol = 0.2, freq = 1200, delay = 0) {
+  if (!actx) return;
+  const t = actx.currentTime + delay, n = Math.max(1, Math.floor(actx.sampleRate * dur));
+  const buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  const src = actx.createBufferSource(), filter = actx.createBiquadFilter(), gain = actx.createGain();
+  src.buffer = buf;
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(freq, t);
+  filter.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.2), t + dur);
+  gain.gain.value = vol;
+  src.connect(filter).connect(gain).connect(actx.destination);
+  src.start(t);
+}
+
 // Coin "ka-ching": two bright bell notes a fourth apart. Coins collected in quick succession climb in
 // pitch (a streak), and in 2-player mode each player's coins come from their own side of the speakers.
 const coinStreak = [0, 0], coinAt = [-9, -9];
